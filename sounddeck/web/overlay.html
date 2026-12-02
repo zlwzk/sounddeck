@@ -8,7 +8,7 @@
   :root{--bg:rgba(18,20,28,.86);--fg:#e8eaf2;--muted:#9aa3b5;--acc:#4f8cff;--lvl:#4f8cff}
   body.light{--bg:rgba(255,255,255,.9);--fg:#1b1e27;--muted:#6b7280;--acc:#2f6fed}
   html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:12px/1.3 "Segoe UI",system-ui,"Microsoft YaHei",sans-serif;color:var(--fg);user-select:none}
-  .card{position:absolute;inset:0;background:var(--bg);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  .card{position:absolute;inset:0 0 auto 0;background:var(--bg);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
   .top{display:flex;align-items:center;gap:8px;cursor:grab}
   .disc{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#7fb0ff,#2f6fed 60%,#153a8a);display:grid;place-items:center;flex:none;position:relative}
   .disc::after{content:"";width:8px;height:8px;border-radius:50%;background:#0b1226}
@@ -26,6 +26,15 @@
   .lvl i{width:3px;height:3px;background:var(--lvl);border-radius:1px;transition:height .06s}
   .idle .title{color:var(--muted)}
   .mode{padding:1px 6px;border-radius:6px;background:rgba(79,140,255,.18);color:var(--acc);font-size:10px}
+  .hb{display:none;gap:4px;margin-top:2px}
+  .hb.on{display:grid;grid-template-columns:repeat(6,1fr)}
+  .hb button{height:30px;border:0;border-radius:8px;background:rgba(255,255,255,.08);color:var(--fg);cursor:pointer;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;border-left:3px solid var(--c,#4f8cff)}
+  .hb button:hover{background:rgba(255,255,255,.18)}
+  .wf{display:none;align-items:center;gap:8px;color:var(--muted);font-size:11px}
+  .wf.on{display:flex}
+  .wf .bar{flex:1}
+  .wf .bar i{background:#a78bfa;width:0}
+  .wf .bar i.wait{background:linear-gradient(90deg,#a78bfa,#4f8cff)}
 </style>
 </head>
 <body>
@@ -44,6 +53,8 @@
   </div>
   <div class="lvl" id="lvl"></div>
   <div class="bar"><i id="prog"></i></div>
+  <div class="wf" id="wf"><span id="wfText">任务流</span><div class="bar"><i id="wfProg"></i></div></div>
+  <div class="hb" id="hb"></div>
 </div>
 <script>
 const q=s=>document.getElementById(s);
@@ -62,13 +73,24 @@ function render(s){
   q('prog').style.width=(s.durationMs?Math.min(100,s.positionMs/s.durationMs*100):0)+'%';
   const lvl=s.level||0;
   [...q('lvl').children].forEach((el,i)=>{const t=(i+1)/22;el.style.height=Math.max(2,(lvl>t?6+Math.random()*12:2))+'px'});
+  const wf=s.workflow;q('wf').classList.toggle('on',!!wf);
+  if(wf){q('wfText').textContent=(wf.name||'任务流')+' '+(wf.step+1)+'/'+wf.total+(wf.delayUntil?' · 等待':'');const p=q('wfProg');p.classList.toggle('wait',!!wf.delayUntil);p.style.width=((wf.step+(wf.delayUntil?1:0.5))/Math.max(1,wf.total)*100)+'%'}
+}
+function renderHotbar(){
+  fetch('/api/library').then(r=>r.json()).then(lib=>{
+    const byId={};(lib.sounds||[]).forEach(s=>byId[s.id]=s);
+    const items=((lib.hotbar||{}).hotkeys||[]).filter(h=>!h.page||h.page===0).slice(0,6);
+    const el=q('hb');el.classList.toggle('on',items.length>0);
+    el.innerHTML=items.map(h=>{const s=byId[h.soundId];const t=s?s.title:'?';return `<button title="${t}" data-sid="${h.soundId}" style="--c:${h.color||'#4f8cff'}">${t.slice(0,4)}</button>`}).join('');
+    [...el.children].forEach(b=>b.onclick=()=>fetch('/api/sounds/'+b.dataset.sid+'/play',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}));
+  }).catch(()=>{});
 }
 function connect(){
   const p=new URLSearchParams(location.search);const token=p.get('token')||'';
   const proto=location.protocol==='https:'?'wss':'ws';
   ws=new WebSocket(proto+'://'+location.host+'/ws?token='+token);
-  ws.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==='state')render(m.data);if(m.type==='theme')document.body.classList.toggle('light',m.data.theme==='light')}catch(_){}};
-  ws.onopen=()=>fetch('/api/state').then(r=>r.json()).then(render).catch(()=>{});
+  ws.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==='state')render(m.data);if(m.type==='theme')document.body.classList.toggle('light',m.data.theme==='light');if(m.type==='library_changed')renderHotbar()}catch(_){}};
+  ws.onopen=()=>{fetch('/api/state').then(r=>r.json()).then(render).catch(()=>{});renderHotbar()};
   ws.onclose=()=>setTimeout(connect,1000);
 }
 function act(name,body){return fetch('/api/player/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).catch(()=>{})}

@@ -96,11 +96,12 @@ class HotkeyManager:
                 hk = c.get("hotkey")
                 if hk and hk.get("kind") != "numpad":
                     self._register(hk, lambda cid=c["id"]: self.engine.play_random(cid), suppress)
-            # 声音热键
+            # 声音热键（开启「所有分类共用行热键」时：热键代表"本分类第 N 行"，按下时播放当前分类的第 N 行）
+            shared_rows = bool(self.lib.settings.get("same_hotkeys_all_categories"))
             for s in self.lib.data["sounds"]:
                 hk = s.get("hotkey")
                 if hk and hk.get("kind") != "numpad":
-                    self._register(hk, lambda sid=s["id"]: self._play_id(sid), suppress)
+                    self._register(hk, (lambda sid=s["id"]: self._play_row(sid)) if shared_rows else (lambda sid=s["id"]: self._play_id(sid)), suppress)
             # 特殊热键
             for action, hk in (self.lib.settings.get("special_hotkeys") or {}).items():
                 if hk and hk.get("kind") != "numpad":
@@ -119,6 +120,25 @@ class HotkeyManager:
         s = self.lib.sound(sid)
         if s:
             self.engine.play_sound(s, None, "hotkey")
+
+    def _play_row(self, sid: str) -> None:
+        """共用行热键：找到该声音在其分类中的行号，播放「当前选中分类」同一行的声音；无对应行则退回原声音。"""
+        owner = self.lib.sound(sid)
+        if not owner:
+            return
+        cur = self.lib.data.get("selected_category") or owner.get("categoryId")
+        if cur == owner.get("categoryId"):
+            self._play_id(sid)
+            return
+        src = [s for s in self.lib.data["sounds"] if s.get("categoryId") == owner.get("categoryId") and not s.get("hidden")]
+        try:
+            row = next(i for i, s in enumerate(src) if s["id"] == sid)
+        except StopIteration:
+            self._play_id(sid)
+            return
+        dst = [s for s in self.lib.data["sounds"] if s.get("categoryId") == cur and not s.get("hidden")]
+        if row < len(dst):
+            self._play_id(dst[row]["id"])  # 当前分类没有这一行：不播放（与 Soundpad 行为一致）
 
     # ---------- 鼠标热键 ----------
     def _install_mouse_hook(self) -> None:

@@ -30,7 +30,6 @@ DEFAULT_SETTINGS: dict = {
     "voice_activation_sound": {"enabled": False, "path": ""},
     "auto_stop_on_hotkey": True,
     "pass_hotkeys": False,
-    "allow_lr_modifiers": False,
     "same_hotkeys_all_categories": False,
     "repeat": False,
     "continue_playback": False,

@@ -190,6 +190,29 @@ app.engine.stop_all()
 st = get("/api/stats")
 check("byTrigger 存在", "byTrigger" in st and any(x["key"] == "hotkey" for x in st["byTrigger"]), str(st.get("byTrigger"))[:80])
 
+print("8 共用行热键")
+c2 = app.lib.add_category("v12分类B") if hasattr(app.lib, "add_category") else None
+if c2 is None:
+    c2 = post("/api/categories", {"name": "v12分类B"})
+    c2 = app.lib.category(c2.get("id")) or c2
+app.lib.sound(B["id"])["categoryId"] = c2["id"]
+c3 = post("/api/categories", {"name": "v12分类C"})
+app.lib.sound(A["id"])["categoryId"] = c3["id"]  # A 在 c3 的第 0 行
+played = []
+real_play = app.hotkeys._play_id
+app.hotkeys._play_id = lambda sid: played.append(sid)
+app.lib.data["selected_category"] = c2["id"]
+app.hotkeys._play_row(A["id"])
+a_cat = app.lib.sound(A["id"]).get("categoryId")
+src = [s["id"] for s in app.lib.data["sounds"] if s.get("categoryId") == a_cat and not s.get("hidden")]
+row = src.index(A["id"]) if A["id"] in src else -1
+dst = [s["id"] for s in app.lib.data["sounds"] if s.get("categoryId") == c2["id"]]
+expect = dst[row] if 0 <= row < len(dst) else None
+check("共用行热键映射到当前分类同一行", bool(played and played[-1] == B["id"] and row == 0), f"row={row} played={played} expect={B['id']}")
+app.lib.data["selected_category"] = a_cat
+app.hotkeys._play_row(A["id"])
+check("同分类时播放原声音", played[-1] == A["id"])
+app.hotkeys._play_id = real_play
 for sid in (A["id"], B["id"], CUE["id"], p4["id"], p5["id"]):
     post(f"/api/sounds/{sid}", method="DELETE")
 for p in (f1, f2, f3, f4, f5):

@@ -782,7 +782,7 @@ class App:
         async def tts(request: Request):
             body = await request.json()
             try:
-                return await asyncio.to_thread(self.engine.tts_generate, body.get("text", ""), bool(body.get("add", True)))
+                return await asyncio.to_thread(self.engine.tts_generate, body.get("text", ""), bool(body.get("add", True)), body.get("voice") or None)
             except Exception as exc:
                 raise HTTPException(400, str(exc))
 
@@ -1145,4 +1145,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"

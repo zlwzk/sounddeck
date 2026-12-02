@@ -151,6 +151,13 @@
     <div class="sec"><h3 id="wfTitle">任务流</h3><span></span></div>
     <div id="wfList"></div>
   </div>
+  <div class="page" id="pg-tools">
+    <div class="sec"><h3 id="ttsTitle">文字转语音</h3><span></span></div>
+    <div class="search" style="margin:0 0 8px"><input id="ttsText" type="text" placeholder="输入要朗读的文字…" autocomplete="off" /><button class="btn sm" id="ttsPlay" style="flex:none">试听</button><button class="btn sm primary" id="ttsAdd" style="flex:none">生成入库</button></div>
+    <div class="chips" id="ttsVoices"></div>
+    <div class="sec"><h3 id="statsTitle">统计</h3><span id="statsSub"></span></div>
+    <div id="statsBody" class="list"></div>
+  </div>
   <div class="page" id="pg-set">
     <div class="sw"><div>全局热键<small id="hkSub">电脑端键盘快捷键</small></div><div class="toggle" id="hk"></div></div>
     <div class="sw"><div>Auto Keys 自动按键<small id="akSub">按住说话等自动键</small></div><div class="toggle" id="ak"></div></div>
@@ -165,6 +172,7 @@
   <button class="n" data-pg="lib"><i>🎵</i><span data-i18n="library">分类</span></button>
   <button class="n" data-pg="search"><i>🔍</i><span data-i18n="search">搜索</span></button>
   <button class="n" data-pg="queue"><i>☰</i><span data-i18n="queue">队列</span><b class="q" id="navQ" style="display:none">0</b></button>
+  <button class="n" data-pg="tools"><i>🛠</i><span data-i18n="tools">工具</span></button>
   <button class="n" data-pg="set"><i>⚙</i><span data-i18n="settings">设置</span></button>
 </nav>
 
@@ -184,12 +192,12 @@ async function api(p, m="GET", b) { const r = await fetch(p, {method:m, headers:
 
 /* ---- i18n ---- */
 const I18N = {
-  zh: { hotbar:"热栏", library:"分类", search:"搜索", queue:"队列", settings:"设置", offline:"与电脑断开连接，正在重试…", idle:"未播放", conn:"● 已连接", recon:"○ 重连中…",
+  zh: { hotbar:"热栏", library:"分类", search:"搜索", queue:"队列", settings:"设置", tools:"工具", offline:"与电脑断开连接，正在重试…", idle:"未播放", conn:"● 已连接", recon:"○ 重连中…",
         nothing:"未播放", mode:{both:"双路", speakers:"扬声器", mic:"麦克风"}, noCat:"这个分类还没有声音", noHb:"热栏还是空的。在电脑端右键声音 →「添加到热栏」，这里就会同步显示。",
         noResult:"没有匹配的声音", queueEmpty:"队列为空 · 长按声音 →「下一首播放 / 加入队列」", wfEmpty:"还没有任务流 · 在电脑端「队列」面板可把当前队列存为任务流",
         play:"▶ 播放", nextPlay:"⏭ 下一首播放", addQueue:"☰ 加入队列", favOn:"★ 收藏", favOff:"☆ 取消收藏", stopAll:"✕ 全部停止", cancel:"取消",
         clearQueue:"清空队列", run:"▶ 运行", stop:"■ 停止", steps:n=>`${n} 步`, confirm:"确定", clearWf:"清空", overlay:"悬浮窗", micmute:"🎙 麦克风", micMuted:"🎙 已静音" },
-  en: { hotbar:"Hotbar", library:"Library", search:"Search", queue:"Queue", settings:"Settings", offline:"Disconnected from PC, retrying…", idle:"Idle", conn:"● Connected", recon:"○ Reconnecting…",
+  en: { hotbar:"Hotbar", library:"Library", search:"Search", queue:"Queue", settings:"Settings", tools:"Tools", offline:"Disconnected from PC, retrying…", idle:"Idle", conn:"● Connected", recon:"○ Reconnecting…",
         nothing:"Nothing playing", mode:{both:"Both", speakers:"Speakers", mic:"Mic"}, noCat:"No sounds in this category", noHb:"Hotbar is empty. On the PC, right-click a sound → “Add to hotbar” and it shows up here.",
         noResult:"No matching sounds", queueEmpty:"Queue is empty · long-press a sound → “Play next / Add to queue”", wfEmpty:"No workflows yet · save the current queue as a workflow on the PC",
         play:"▶ Play", nextPlay:"⏭ Play next", addQueue:"☰ Add to queue", favOn:"★ Favorite", favOff:"☆ Unfavorite", stopAll:"✕ Stop all", cancel:"Cancel",
@@ -315,7 +323,33 @@ $("#tagChips").onclick = e => { const t = e.target.closest("[data-t]"); if (!t) 
 $("#qList").onclick = async e => { const r = e.target.closest("[data-rm]"); if (r) { await api(`/api/queue/${r.dataset.rm}`, "DELETE"); renderQueue(); } };
 $("#qClear").onclick = async () => { vib(12); await api("/api/queue/clear", "POST", {}); renderQueue(); };
 $("#wfList").onclick = async e => { const r = e.target.closest("[data-run]"); if (r) { vib(12); await api(`/api/workflows/${r.dataset.run}/run`, "POST", {}); } const s = e.target.closest("[data-wstop]"); if (s) await api("/api/workflows/stop", "POST", {}); };
-$$("nav .n").forEach(b => b.onclick = () => { vib(8); $$("nav .n").forEach(x => x.classList.toggle("on", x === b)); $$(".page").forEach(p => p.classList.toggle("on", p.id === "pg-" + b.dataset.pg)); if (b.dataset.pg === "queue") renderQueue(); });
+$$("nav .n").forEach(b => b.onclick = () => { vib(8); $$("nav .n").forEach(x => x.classList.toggle("on", x === b)); $$(".page").forEach(p => p.classList.toggle("on", p.id === "pg-" + b.dataset.pg)); if (b.dataset.pg === "queue") renderQueue(); if (b.dataset.pg === "tools") renderTools(); });
+
+/* ---- 工具页：TTS + 统计 ---- */
+let voices = [], voiceSel = "";
+async function renderTools() {
+  $("#ttsTitle").textContent = lang === "en" ? "Text to speech" : "文字转语音";
+  $("#statsTitle").textContent = lang === "en" ? "Statistics" : "统计";
+  if (!voices.length) { try { const r = await api("/api/tts/voices"); voices = r.voices || []; voiceSel = voices[0]?.id || ""; } catch {} }
+  $("#ttsVoices").innerHTML = voices.slice(0, 8).map(v => `<div class="chip ${v.id===voiceSel?"on":""}" data-v="${esc(v.id)}">${esc((v.name||v.id).split(" - ")[0].slice(0,14))}</div>`).join("");
+  try {
+    const st = await api("/api/stats");
+    $("#statsSub").textContent = lang === "en" ? `${st.total} sounds · ${st.totalPlays} plays` : `${st.total} 个声音 · 共播放 ${st.totalPlays} 次`;
+    const bar = (items, max, label) => items.length ? items.map(x => `<div class="row" style="display:flex;align-items:center;gap:8px;padding:4px 0"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(label(x))}</span><span style="width:60px;height:6px;background:rgba(128,128,128,.2);border-radius:3px;overflow:hidden"><i style="display:block;height:100%;width:${Math.round(x.count/Math.max(1,max)*100)}%;background:var(--acc,#4f8cff)"></i></span><small>${x.count}</small></div>`).join("") : `<div class="hint">${lang === "en" ? "No data yet" : "暂无"}</div>`;
+    $("#statsBody").innerHTML = `<div class="hint">${lang === "en" ? "By trigger" : "按触发方式"}</div>` + bar(st.byTrigger || [], st.byTrigger?.[0]?.count || 1, x => lang === "en" ? ({ui:"UI",hotkey:"Hotkey",remote:"Remote",workflow:"Workflow",preview:"Preview"}[x.key] || x.key) : x.name)
+      + `<div class="hint" style="margin-top:10px">${lang === "en" ? "By category" : "按分类"}</div>` + bar(st.byCategory || [], st.byCategory?.[0]?.count || 1, x => x.name)
+      + `<div class="hint" style="margin-top:10px">${lang === "en" ? "Most played" : "最常播放"}</div>` + bar((st.top || []).slice(0, 6), st.top?.[0]?.count || 1, x => x.title);
+  } catch {}
+}
+$("#ttsVoices").onclick = e => { const t = e.target.closest("[data-v]"); if (t) { voiceSel = t.dataset.v; renderTools(); } };
+async function ttsGen(add) {
+  const text = $("#ttsText").value.trim(); if (!text) return;
+  const b = add ? $("#ttsAdd") : $("#ttsPlay"); b.disabled = true;
+  try { const r = await api("/api/tts", "POST", { text, voice: voiceSel, add }); if (!add && r.path) new Audio("/api/editor/file?path=" + encodeURIComponent(r.path)).play(); $("#ttsText").value = ""; if (add) { await load(); renderAll(); } } catch (e) { alert(e.message); }
+  b.disabled = false;
+}
+$("#ttsPlay").onclick = () => ttsGen(false);
+$("#ttsAdd").onclick = () => ttsGen(true);
 
 /* 动作面板 */
 function openSheet(sid) {

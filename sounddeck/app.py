@@ -105,10 +105,22 @@ class Tray:
     def run(self) -> None:
         import pystray
 
+        def _play(sid):
+            s = self.app.lib.sound(sid)
+            if s:
+                self.app.engine.play_sound(s, None, "hotkey")
+
+        def recent_items():
+            rec = self.app.lib.recent(8)
+            return [pystray.MenuItem(s["title"][:30], (lambda *_, sid=s["id"]: _play(sid))) for s in rec] or [pystray.MenuItem("（暂无）", None)]
+
         items = [
             pystray.MenuItem("打开 SoundDeck", lambda *_: self.on_show(), default=True),
             pystray.MenuItem("播放 / 暂停", lambda *_: self.app.handle_action("play_pause")),
-            pystray.MenuItem("停止", lambda *_: self.app.engine.stop_all()),
+            pystray.MenuItem("停止全部", lambda *_: self.app.engine.stop_all()),
+            pystray.MenuItem("随机播放", lambda *_: self.app.engine.play_random(self.app.lib.data.get("selected_category") or None)),
+            pystray.MenuItem(lambda item: "静音麦克风" if not self.app.engine.mic_muted else "取消静音麦克风", lambda *_: self.app.handle_action("mic_mute")),
+            pystray.MenuItem(lambda item: "最近播放", None, menu=pystray.Menu(recent_items)),
         ]
         for label, fn in getattr(self, "extra_items", []) or []:
             items.append(pystray.MenuItem(label, lambda *_, fn=fn: fn()))
@@ -223,7 +235,7 @@ class Overlay:
 
         url = f"http://127.0.0.1:{self.app.port}/overlay?token={self.app.token}"
         x, y = (self._pos["x"], self._pos["y"]) if isinstance(self._pos, dict) and "x" in self._pos else (None, None)
-        kw = dict(width=360, height=112, frameless=True, on_top=True, easy_drag=False, transparent=True, hidden=True, background_color="#000000", text_select=False)
+        kw = dict(width=360, height=172, frameless=True, on_top=True, easy_drag=False, transparent=True, hidden=True, background_color="#000000", text_select=False)
         if x is not None:
             kw["x"], kw["y"] = x, y
         else:
@@ -385,12 +397,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if resp else 1
 
     if not is_single_instance():
-        try:
-            from .rc_client import send as rc_send
+        shown = False
+        for _ in range(10):  # 旧实例可能正在启动，最多等 2 秒
+            try:
+                from .rc_client import send as rc_send
 
-            rc_send("ShowWindow()", pipe="sounddeck_remote_control")
-        except Exception:
-            pass
+                rc_send("ShowWindow()", pipe="sounddeck_remote_control")
+                shown = True
+                break
+            except Exception:
+                time.sleep(0.2)
+        if not shown:
+            # 有实例占着互斥量但唤不起窗口（例如无窗口模式的后台实例）：明确告知，而不是静默退出
+            ctypes.windll.user32.MessageBoxW(None, "SoundDeck 已在运行（可能在托盘或后台），请先退出后再打开。", "SoundDeck", 0x40)
         return 0
 
     data_dir()

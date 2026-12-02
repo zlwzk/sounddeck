@@ -85,3 +85,20 @@ exe = EXE(
     entitlements_file=None,
     icon="assets/icon.ico",
 )
+
+# 目录版（安装包用）：免解压、秒开；单文件版仍作为绿色版分发
+exe_dir = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="SoundDeck",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    icon="assets/icon.ico",
+)
+coll = COLLECT(exe_dir, a.binaries, a.zipfiles, a.datas, strip=False, upx=False, name="SoundDeck")

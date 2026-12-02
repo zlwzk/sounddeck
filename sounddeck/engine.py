@@ -965,10 +965,12 @@ class Engine:
 
         return list_voices()
 
-    def tts_generate(self, text: str, add_to_library: bool = True) -> dict:
+    def tts_generate(self, text: str, add_to_library: bool = True, voice: Optional[str] = None) -> dict:
         from .tts import synth
 
-        cfg = self.lib.settings.get("tts", {})
+        cfg = dict(self.lib.settings.get("tts", {}))
+        if voice:
+            cfg["voice"] = voice
         out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings"))
         out_dir.mkdir(parents=True, exist_ok=True)
         raw = out_dir / f"tts-{int(time.time())}.wav"

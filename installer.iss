@@ -1,6 +1,6 @@
 ﻿; SoundDeck Inno Setup 脚本 — 安装包 / 开机自启 / 桌面图标
 ; 编译：ISCC.exe installer.iss  →  dist\SoundDeck-Setup-<版本>.exe
-#define Version "1.2.0"
+#define Version "1.2.1"
 #define AppName "SoundDeck"
 #define AppExe "SoundDeck.exe"
 #define AppPublisher "zlwzk"
@@ -42,7 +42,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "{code:AutostartDesc}"; GroupDescription: "{code:OtherTasks}"; Flags: unchecked
 
 [Files]
-Source: "dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+; 目录版（启动无需解压）；dist\SoundDeck\ 由 PyInstaller 的 COLLECT 产出
+Source: "dist\SoundDeck\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]

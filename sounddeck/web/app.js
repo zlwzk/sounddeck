@@ -746,7 +746,7 @@
           <div class="field"><label>热键透传给前台程序</label><div class="v"><div class="switch ${st.pass_hotkeys ? "on" : ""}" data-k="pass_hotkeys"></div><span class="hint">默认拦截（如 W 触发声音时游戏不会收到 W）</span></div></div>
           <div class="field"><label>小键盘数字码</label><div class="v"><div class="switch ${st.numpad.enabled ? "on" : ""}" data-k="numpad.enabled"></div><select id="s_nummod">${["alt", "ctrl", "ctrl+alt"].map((x) => `<option ${st.numpad.modifier === x ? "selected" : ""}>${x}</option>`).join("")}</select><span class="hint">按住修饰键输入数字，松开即播放对应编号的热键</span></div></div>
           <div class="field"><label>索引热键</label><div class="v"><div class="switch ${st.index_hotkeys.enabled ? "on" : ""}" data-k="index_hotkeys.enabled"></div><select id="s_idxmod">${["ctrl+alt", "alt", "ctrl"].map((x) => `<option ${st.index_hotkeys.modifier === x ? "selected" : ""}>${x}</option>`).join("")}</select><span class="hint">按住修饰键输入 N → 播放列表第 N 个声音</span></div></div>
-          <div class="field"><label>所有分类共用行热键</label><div class="v"><div class="switch ${st.same_hotkeys_all_categories ? "on" : ""}" data-k="same_hotkeys_all_categories"></div></div></div>
+          <div class="field"><label>所有分类共用行热键</label><div class="v"><div class="switch ${st.same_hotkeys_all_categories ? "on" : ""}" data-k="same_hotkeys_all_categories"></div><span class="hint">${S.lang === "en" ? "A row hotkey plays the same row in the current category" : "开启后：行热键播放「当前分类」同一行的声音"}</span></div></div>
           <div class="section">特殊热键</div>
           <div class="note">点击右侧按钮录制。特殊热键优先于声音热键。</div>
           ${Object.entries(specialNames).map(([k, n]) => `<div class="field"><label>${n}</label><div class="v"><span class="hk" id="sh_${k}" style="display:inline-block;padding:3px 8px;border:1px solid var(--line-2);border-radius:6px;min-width:80px">${esc(hkLabel(sh[k])) || "未设置"}</span><button class="btn" data-sh="${k}">录制</button><button class="btn ghost" data-shclear="${k}">清除</button></div></div>`).join("")}`,
@@ -788,7 +788,7 @@
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="section">SoundDeck ${"1.2.0"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="section">SoundDeck ${"1.2.1"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
