@@ -1,0 +1,17 @@
+# SoundDeck 运行依赖（Python 3.11+，已在 3.14 验证）
+fastapi>=0.115
+uvicorn[standard]>=0.30
+qrcode[pil]>=8.0
+pycaw>=20240210
+comtypes>=1.4
+pystray>=0.19.5
+pillow>=10.0
+numpy>=1.26
+pywebview>=5.0
+pythonnet>=3.0
+keyboard>=0.13.5
+mouse>=0.7.1
+imageio-ffmpeg>=0.5
+mutagen>=1.47
+# 打包
+pyinstaller>=6.0

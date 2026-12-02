@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SoundDeck</title>
+<link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+<div id="app" class="app">
+  <!-- 顶部传输栏 -->
+  <header class="transport">
+    <div class="brand"><span class="logo">▶</span><span class="brand-name">SoundDeck</span></div>
+    <div class="t-buttons">
+      <button class="tb" id="btnPrev" title="上一首 (Ctrl+←)">⏮</button>
+      <button class="tb primary" id="btnPlayPause" title="播放 / 暂停 (Space)">▶</button>
+      <button class="tb" id="btnStop" title="停止 (Esc)">■</button>
+      <button class="tb" id="btnNext" title="下一首 (Ctrl+→)">⏭</button>
+      <button class="tb" id="btnRepeat" title="单曲循环">🔁</button>
+      <button class="tb" id="btnContinue" title="连播"> ➡️</button>
+    </div>
+    <div class="seek">
+      <span class="time" id="timePos">00:00</span>
+      <div class="seekbar" id="seekbar"><div class="seek-fill" id="seekFill"></div><div class="seek-level" id="seekLevel"></div></div>
+      <span class="time" id="timeDur">00:00</span>
+    </div>
+    <div class="now" id="nowPlaying" title="">未播放</div>
+    <div class="toggles">
+      <button class="pill" id="modeBtn" title="播放模式：点击切换">双路</button>
+      <button class="pill" id="hotkeyBtn" title="全局热键开关">⌨ 热键</button>
+      <button class="pill" id="autokeyBtn" title="Auto Keys（自动按键说话）">自动键</button>
+    </div>
+    <div class="tools">
+      <button class="tb" id="btnRecord" title="录音器 (Ctrl+R)">⏺</button>
+      <button class="tb" id="btnTts" title="文字转语音 (Ctrl+T)">💬</button>
+      <button class="tb" id="btnConnect" title="手机遥控连接">▦</button>
+      <button class="tb" id="btnSettings" title="设置">⚙</button>
+      <button class="tb" id="btnTheme" title="切换深浅色">🌓</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <!-- 侧栏 -->
+    <aside class="sidebar">
+      <div class="side-group">
+        <div class="side-item" data-cat="__all"><span class="ico">🎵</span>全部声音<span class="cnt" id="cntAll">0</span></div>
+        <div class="side-item" data-cat="__fav"><span class="ico">★</span>收藏<span class="cnt" id="cntFav">0</span></div>
+        <div class="side-item" data-cat="__recent"><span class="ico">⏱</span>最近播放</div>
+      </div>
+      <div class="side-group grow" id="categoryTree"></div>
+      <div class="side-group" id="folderList"><div class="side-title">文件夹库 <button class="mini" id="btnAddFolder" title="添加文件夹库">＋</button></div></div>
+    </aside>
+
+    <!-- 内容 -->
+    <section class="content">
+      <div class="list-toolbar">
+        <div class="left">
+          <button class="btn" id="btnAddFiles">＋ 添加声音文件</button>
+          <button class="btn" id="btnAddFolder2">📂 添加文件夹库</button>
+          <button class="btn ghost" id="btnScanAll" title="重新扫描所有文件夹库">🔄 扫描</button>
+          <button class="btn ghost" id="btnImportSoundpad" title="读取正在运行的 Soundpad 分类并导入">⇩ 导入 Soundpad</button>
+        </div>
+        <div class="right">
+          <input id="search" class="search" placeholder="搜索（Ctrl+F）" />
+          <span class="summary" id="summary"></span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="sounds" id="soundTable">
+          <thead><tr><th class="c-idx">#</th><th class="c-name">名称 <span class="hint">（F2 重命名 · 同步源文件）</span></th><th class="c-dur">时长</th><th class="c-hotkey">热键</th><th class="c-count">次数</th><th class="c-path">位置</th></tr></thead>
+          <tbody id="soundRows"></tbody>
+        </table>
+        <div class="empty" id="emptyState">
+          <div class="empty-ico">🎧</div>
+          <div class="empty-title">还没有声音</div>
+          <div class="empty-text">拖入音视频文件、点击「添加声音文件」，或添加一个文件夹库自动识别整个目录。<br/>支持 mp3 / wav / flac / ogg / opus / m4a / mp4 / mkv / webm / mov 等。</div>
+        </div>
+      </div>
+      <div class="drop-hint" id="dropHint">松开以添加文件 / 文件夹</div>
+    </section>
+  </div>
+
+  <!-- 热栏 -->
+  <footer class="hotbar" id="hotbarWrap">
+    <div class="hotbar-head">
+      <span class="side-title">热栏</span>
+      <div class="pages" id="hotbarPages"></div>
+      <button class="mini" id="btnHotbarAddPage" title="新增一页">＋</button>
+      <span class="hint">左键播放 · 右键设置热键/颜色 · 热栏热键优先</span>
+      <span class="spacer"></span>
+      <button class="mini" id="btnHotbarToggle">收起</button>
+    </div>
+    <div class="hotbar-grid" id="hotbarGrid"></div>
+  </footer>
+
+  <footer class="statusbar"><span id="statusText">就绪</span><span class="spacer"></span>
+    <div class="meters">
+      <div class="vol" title="扬声器音量"><span>🔊</span><input type="range" id="spkVol" min="0" max="100" value="100"></div>
+      <div class="vol" title="麦克风输出音量（对方听到的响度）"><span>🎙</span><input type="range" id="micVol" min="0" max="100" value="100"><div class="mic-meter"><div id="micLevel"></div></div></div>
+    </div>
+    <span id="statusDevices"></span><span id="statusRc">RC: sounddeck_remote_control</span></footer>
+</div>
+
+<!-- 右键菜单 -->
+<div class="ctx" id="ctx"></div>
+<!-- Toast -->
+<div class="toasts" id="toasts"></div>
+<!-- 对话框 -->
+<div class="modal-mask" id="modalMask"><div class="modal" id="modal"></div></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

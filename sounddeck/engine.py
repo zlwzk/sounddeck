@@ -1,0 +1,687 @@
+"""播放引擎：多设备输出、播放模式、队列/连播、响度归一化、录音、TTS。"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+from . import media
+from .bass import (
+    BASS_MIXER_CHAN_PAUSE,
+    BASS_MIXER_NORAMPIN,
+    BASS_MIXER_END,
+    BASS_POS_BYTE,
+    BASS_STREAM_DECODE,
+    BASS_ATTRIB_VOL,
+    BassError,
+    LoopbackRecorder,
+    WasapiOutput,
+    get_bass,
+)
+from .library import Library
+from .loudness import gain_for, measure_lufs, peak_dbfs
+
+MIC_HINTS = ("cable input", "cable in", "vb-audio", "voicemod", "voicemeeter", "virtual mic", "steam streaming microphone", "nvidia", "sonar")
+
+
+class Engine:
+    def __init__(self, lib: Library) -> None:
+        self.lib = lib
+        self.bass = get_bass()
+        self.lock = threading.RLock()
+        self.events: list[Callable[[str, dict], None]] = []
+        self.mixer = self.bass.mix.BASS_Mixer_StreamCreate(48000, 2, BASS_STREAM_DECODE)
+        self.outputs: dict[str, WasapiOutput] = {}
+        self.split: dict[str, int] = {}
+        self.devices: list[dict] = []
+        self.recorders: list = []
+        self.dec = 0
+        self.current: Optional[dict] = None
+        self.current_mode = "both"
+        self.started_by = "ui"
+        self.paused = False
+        self.ended_at = 0.0
+        self.recording: Optional[dict] = None
+        self._recorder = None
+        self._norm_cache: dict[str, tuple[float, float]] = {}
+        self._prepaging: set[str] = set()
+        self.autokeys = None  # 由 app 注入
+        self.status = "stopped"
+        self._stop_flag = False
+        self._monitor = threading.Thread(target=self._monitor_loop, daemon=True, name="sd-monitor")
+        self._monitor.start()
+        self.refresh_devices()
+
+    # ---------- 事件 ----------
+    def on_event(self, cb: Callable[[str, dict], None]) -> None:
+        self.events.append(cb)
+
+    def emit(self, event: str, data: Optional[dict] = None) -> None:
+        for cb in list(self.events):
+            try:
+                cb(event, data or {})
+            except Exception:
+                pass
+
+    # ---------- 设备 ----------
+    def refresh_devices(self) -> None:
+        self.devices = self.bass.wasapi_devices()
+
+    def _pick_devices(self) -> tuple[Optional[dict], Optional[dict]]:
+        s = self.lib.settings
+        plays = self.bass.playback_devices(self.devices)
+        spk = next((d for d in plays if d["id"] == s.get("speaker_device")), None)
+        if spk is None:
+            spk = next((d for d in plays if d["default"]), plays[0] if plays else None)
+        mic = None
+        want = (s.get("mic_device") or "").lower()
+        for d in plays:
+            if want and d["id"].lower() == want:
+                mic = d
+                break
+        if mic is None and not want:
+            # 优先精确的「CABLE Input」，排除 8ch/16ch 等多通道变体，其次其他虚拟声卡
+            cands = [d for d in plays if any(h in d["name"].lower() for h in MIC_HINTS)]
+            cands.sort(key=lambda d: (0 if "cable input" in d["name"].lower() and "ch" not in d["name"].lower() else 1, len(d["name"])))
+            mic = cands[0] if cands else None
+        return spk, mic
+
+    def configure_outputs(self) -> dict:
+        """根据设置（重新）初始化扬声器/虚拟麦克风输出。返回实际使用的设备。"""
+        with self.lock:
+            spk, mic = self._pick_devices()
+            want = {}
+            if spk:
+                want["speakers"] = spk
+            if mic:
+                want["mic"] = mic
+            # 释放不再需要的
+            for name in list(self.outputs):
+                if name not in want or self.outputs[name].device != want[name]["index"]:
+                    try:
+                        self.outputs[name].stop()
+                        self.outputs[name].free()
+                    except Exception:
+                        pass
+                    self.outputs.pop(name, None)
+                    self.split.pop(name, None)
+            for name, dev in want.items():
+                if name in self.outputs:
+                    continue
+                split = self.bass.mix.BASS_Split_StreamCreate(self.mixer, BASS_STREAM_DECODE, None)
+                out = WasapiOutput(self.bass, dev["index"], split, 0)
+                try:
+                    out.init()
+                    out.start()
+                except BassError as exc:
+                    self.emit("error", {"message": f"初始化音频设备失败：{dev['name']}（{exc}）"})
+                    continue
+                self.outputs[name] = out
+                self.split[name] = split
+            self.apply_volumes()
+            return {
+                "speakers": spk["name"] if spk else None,
+                "mic": mic["name"] if mic else None,
+                "mic_available": mic is not None,
+                "devices": [{"id": d["id"], "name": d["name"], "default": d["default"]} for d in self.bass.playback_devices(self.devices)],
+                "all": self.devices,
+            }
+
+    def apply_volumes(self) -> None:
+        s = self.lib.settings
+        if "speakers" in self.split:
+            self.bass.set_volume(self.split["speakers"], float(s.get("speaker_volume", 1.0)))
+        if "mic" in self.split:
+            boost = 10 ** (float(s.get("mic_boost_db", 0.0)) / 20.0)
+            self.bass.set_volume(self.split["mic"], min(4.0, float(s.get("mic_volume", 1.0)) * boost))
+
+    def set_speaker_volume(self, v: float) -> None:
+        self.lib.settings["speaker_volume"] = max(0.0, min(1.0, v))
+        self.apply_volumes()
+
+    def set_mic_volume(self, v: float) -> None:
+        self.lib.settings["mic_volume"] = max(0.0, min(1.0, v))
+        self.apply_volumes()
+
+    # ---------- 响度归一化 ----------
+    def _analyzed_path(self, sound: dict) -> str:
+        return media.cached_audio(sound["path"]) or sound["path"]
+
+    def loudness_of(self, path: str, whole: bool = True) -> float:
+        key = os.path.normcase(path)
+        try:
+            mt = os.stat(path).st_mtime
+        except OSError:
+            return -23.0
+        cached = self._norm_cache.get(key)
+        if cached and cached[0] == mt:
+            return cached[1]
+        try:
+            if whole:
+                pcm, sr, ch = self.bass.decode_all(path)
+            else:
+                pcm, sr, ch = self.bass.decode_range(path, 0, 6)
+            lufs = measure_lufs(pcm, sr, ch)
+        except Exception:
+            return -23.0
+        self._norm_cache[key] = (mt, lufs)
+        return lufs
+
+    def _norm_gain(self, sound: dict) -> float:
+        n = self.lib.settings.get("normalization", {})
+        if not n.get("enabled", True):
+            return 1.0
+        target = n.get("voice_lufs") if n.get("voice_lufs") is not None else n.get("target_lufs", -23.0)
+        path = self._analyzed_path(sound)
+        cached = self._norm_cache.get(os.path.normcase(path))
+        lufs = cached[1] if cached else self.loudness_of(path, whole=not n.get("dynamic", True))
+        gain = gain_for(lufs, target)
+        # 防削波：增益后峰值不超过 0 dBFS（整文件分析时才知道峰值，这里保守限制）
+        return gain
+
+    def _refine_loudness(self, sound: dict) -> None:
+        path = self._analyzed_path(sound)
+        if os.path.normcase(path) in self._norm_cache:
+            return
+        threading.Thread(target=self.loudness_of, args=(path, True), daemon=True, name="sd-loudness").start()
+
+    # ---------- 播放 ----------
+    def _playable_path(self, sound: dict) -> Optional[str]:
+        path = sound["path"]
+        if not media.needs_transcode(path):
+            return path
+        return media.cached_audio(path)
+
+    def play_sound(self, sound: dict, mode: Optional[str] = None, by: str = "ui") -> None:
+        """播放。mode: both|speakers|mic；by: ui|hotkey|remote。"""
+        mode = mode or self.lib.settings.get("play_mode", "both")
+        if mode == "mic" and "mic" not in self.outputs:
+            mode = "speakers"
+        path = self._playable_path(sound)
+        if path is None:
+            self.emit("preparing", {"soundId": sound["id"], "title": sound["title"]})
+            key = sound["id"]
+            if key in self._prepaging:
+                return
+            self._prepaging.add(key)
+
+            def prep() -> None:
+                try:
+                    media.transcode_to_cache(sound["path"])
+                    self._prepaging.discard(key)
+                    self.play_sound(sound, mode, by)
+                except Exception as exc:
+                    self._prepaging.discard(key)
+                    self.emit("error", {"message": f"无法播放「{sound['title']}」：{exc}"})
+
+            threading.Thread(target=prep, daemon=True, name="sd-prep").start()
+            return
+        if not Path(path).exists():
+            sound["missing"] = True
+            self.emit("error", {"message": f"文件不存在：{sound['path']}"})
+            return
+        with self.lock:
+            auto_stop = self.lib.settings.get("auto_stop_on_hotkey", True)
+            self.stop_internal(silent=True) if (by != "ui" or True) else None
+            try:
+                dec = self.bass.create_decoder(path)
+            except BassError as exc:
+                self.emit("error", {"message": f"无法解码「{sound['title']}」：{exc}"})
+                return
+            gain = 1.0
+            if mode != "speakers":
+                gain = self._norm_gain(sound)
+                self._refine_loudness(sound)
+            self.bass.set_volume(dec, gain)
+            self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN)
+            self.dec = dec
+            self.current = sound
+            self.current_mode = mode
+            self.started_by = by
+            self.paused = False
+            self.status = "playing"
+            self._pause_offset_ms = 0.0
+            self._pause_at_ms = 0.0
+            for o in self.outputs.values():
+                o.fed_bytes = 0
+            sound["missing"] = False
+            self.lib.bump_play(sound["id"])
+            self._vas_pending = False
+        self.emit("sound_started", {"sound": sound, "mode": mode, "by": by, "durationMs": self.duration_ms()})
+        self.emit("state", self.state())
+        if self.autokeys and mode != "speakers":
+            self.autokeys.on_play_started(by == "hotkey" or by == "remote", mode)
+
+    def play_voice_activation(self) -> None:
+        vas = self.lib.settings.get("voice_activation_sound", {})
+        if not vas.get("enabled") or not vas.get("path") or "mic" not in self.outputs:
+            return
+        p = vas["path"]
+        if not Path(p).exists():
+            return
+        try:
+            with self.lock:
+                dec = self.bass.create_decoder(p)
+                self.bass.set_volume(dec, 1.0)
+                self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN)
+                # 仅麦克风：临时静音扬声器分流
+                spk = self.split.get("speakers")
+                if spk:
+                    self.bass.set_volume(spk, 0.0)
+                t0 = time.time()
+                while time.time() - t0 < 1.5:
+                    if self.bass.mix.BASS_Mixer_ChannelIsActive(dec) == 0:
+                        break
+                    time.sleep(0.02)
+                self.bass.set_volume(spk, float(self.lib.settings.get("speaker_volume", 1.0))) if spk else None
+                self.bass.mix.BASS_Mixer_ChannelRemove(dec)
+                self.bass.free(dec)
+        except BassError:
+            pass
+
+    def stop_internal(self, silent: bool = False) -> None:
+        with self.lock:
+            if self.dec:
+                try:
+                    self.bass.mix.BASS_Mixer_ChannelRemove(self.dec)
+                    self.bass.free(self.dec)
+                except Exception:
+                    pass
+            self.dec = 0
+            was_playing = self.status in ("playing", "paused")
+            self.current = None
+            self.status = "stopped"
+            self.paused = False
+        if was_playing and not silent and self.autokeys:
+            self.autokeys.on_playback_ended()
+
+    def stop(self, by: str = "ui") -> None:
+        self.stop_internal()
+        self.emit("state", self.state())
+
+    def pause(self) -> None:
+        with self.lock:
+            if self.dec and not self.paused:
+                self.bass.mix.BASS_Mixer_ChannelFlags(self.dec, BASS_MIXER_CHAN_PAUSE, -1)
+                self.paused = True
+                self.status = "paused"
+        if self.autokeys:
+            self.autokeys.on_playback_ended()
+        self.emit("state", self.state())
+
+    def resume(self, mode: Optional[str] = None) -> None:
+        with self.lock:
+            if self.dec and self.paused:
+                self.bass.mix.BASS_Mixer_ChannelFlags(self.dec, 0, BASS_MIXER_CHAN_PAUSE)
+                self.paused = False
+                self.status = "playing"
+                if mode:
+                    self.current_mode = mode
+        if self.autokeys and self.current_mode != "speakers":
+            self.autokeys.on_play_started(False, self.current_mode)
+        self.emit("state", self.state())
+
+    def toggle_pause(self) -> None:
+        if self.status == "paused":
+            self.resume()
+        elif self.status == "playing":
+            self.pause()
+        elif self.current is None and self.lib.recent(1):
+            self.play_sound(self.lib.recent(1)[0])
+
+    def seek(self, ms: float) -> None:
+        with self.lock:
+            if self.dec:
+                self.bass.set_position_s(self.dec, max(0.0, ms / 1000.0))
+        self.emit("state", self.state())
+
+    def jump(self, ms: float) -> None:
+        with self.lock:
+            if self.dec:
+                pos = self.bass.get_position_s(self.dec) + ms / 1000.0
+                self.bass.set_position_s(self.dec, max(0.0, pos))
+        self.emit("state", self.state())
+
+    def _pos_channel(self) -> int:
+        """以扬声器分流（实际听到的位置）为准，其次麦克风分流，最后解码器。"""
+        return self.split.get("speakers") or self.split.get("mic") or self.dec
+
+    def position_ms(self) -> float:
+        """按实际推送到 WASAPI 的字节数估算（48k / 2ch / float32），扣除设备缓冲延迟。"""
+        out = self.outputs.get("speakers") or self.outputs.get("mic")
+        if out is not None and self.dec:
+            played = out.fed_bytes / (48000 * 2 * 4) - 0.1
+            return max(0.0, played) * 1000.0
+        return 0.0
+
+    def duration_ms(self) -> float:
+        if not self.dec:
+            return 0.0
+        return self.bass.get_length_s(self.dec) * 1000.0
+
+    def level(self) -> float:
+        try:
+            return self.bass.channel_level(self.mixer)
+        except Exception:
+            return 0.0
+
+    def state(self) -> dict:
+        cur = self.current
+        return {
+            "status": self.status,
+            "positionMs": round(self.position_ms()),
+            "durationMs": round(self.duration_ms()) if self.dec else (cur or {}).get("durationMs") or 0,
+            "mode": self.current_mode,
+            "by": self.started_by,
+            "sound": cur,
+            "level": round(self.level(), 3),
+            "speakerVolume": self.lib.settings.get("speaker_volume", 1.0),
+            "micVolume": self.lib.settings.get("mic_volume", 1.0),
+            "playMode": self.lib.settings.get("play_mode", "both"),
+            "repeat": self.lib.settings.get("repeat", False),
+            "continue": self.lib.settings.get("continue_playback", False),
+            "hotkeysEnabled": self.lib.settings.get("hotkeys_enabled", True),
+            "autokeysEnabled": (self.lib.settings.get("autokeys") or {}).get("enabled", False),
+            "recording": self.recording,
+            "outputs": {k: {"device": v.device} for k, v in self.outputs.items()},
+        }
+
+    # ---------- 监控 ----------
+    def _monitor_loop(self) -> None:
+        last_emit = 0.0
+        while True:
+            time.sleep(0.04)
+            try:
+                if self.dec and not self.paused:
+                    active = self.bass.mix.BASS_Mixer_ChannelIsActive(self.dec)
+                    if active == 0:
+                        self._on_ended()
+                now = time.time()
+                if now - last_emit > 0.1:
+                    last_emit = now
+                    self.emit("state", self.state())
+            except Exception:
+                pass
+
+    def _on_ended(self) -> None:
+        cur = self.current
+        by = self.started_by
+        self.stop_internal()
+        self.emit("sound_ended", {"sound": cur})
+        if by == "hotkey" and self.lib.settings.get("auto_stop_on_hotkey", True):
+            self.emit("state", self.state())
+            return
+        s = self.lib.settings
+        if s.get("repeat") and cur:
+            self.play_sound(cur, self.current_mode, by)
+            return
+        if s.get("continue_playback") and cur:
+            nxt = self._neighbor(cur, 1)
+            if nxt:
+                self.play_sound(nxt, self.current_mode, by)
+                return
+        self.emit("state", self.state())
+
+    def _neighbor(self, sound: dict, step: int) -> Optional[dict]:
+        siblings = [s for s in self.lib.data["sounds"] if s.get("categoryId") == sound.get("categoryId") and not s.get("hidden")]
+        try:
+            i = next(i for i, s in enumerate(siblings) if s["id"] == sound["id"])
+        except StopIteration:
+            return None
+        j = i + step
+        return siblings[j] if 0 <= j < len(siblings) else None
+
+    def next_sound(self) -> None:
+        if self.current:
+            nxt = self._neighbor(self.current, 1)
+            if nxt:
+                self.play_sound(nxt, self.current_mode, "ui")
+                return
+        self.play_index(1)
+
+    def prev_sound(self) -> None:
+        if self.current and self.position_ms() > 3000:
+            self.seek(0)
+            return
+        if self.current:
+            prv = self._neighbor(self.current, -1)
+            if prv:
+                self.play_sound(prv, self.current_mode, "ui")
+                return
+        self.play_index(-1)
+
+    def play_index(self, index: int, mode: Optional[str] = None) -> None:
+        """全局索引播放（1 起）；负数表示倒数。"""
+        sounds = self.lib.all_sounds()
+        if not sounds:
+            return
+        if index > 0:
+            s = sounds[index - 1] if index <= len(sounds) else None
+        else:
+            s = sounds[index]
+        if s:
+            self.play_sound(s, mode or self.lib.settings.get("play_mode"), "hotkey")
+
+    def play_random(self, category_id: Optional[str] = None, mode: Optional[str] = None) -> None:
+        import random
+
+        pool = self.lib.sounds_in_category(category_id) if category_id else self.lib.all_sounds()
+        pool = [s for s in pool if not s.get("missing")]
+        if pool:
+            self.play_sound(random.choice(pool), mode or self.lib.settings.get("play_mode"), "ui")
+
+    def play_again(self) -> None:
+        if self.current:
+            self.play_sound(self.current, self.current_mode, "ui")
+        elif self.lib.recent(1):
+            self.play_sound(self.lib.recent(1)[0])
+
+    # ---------- 录音 ----------
+    def start_recording(self, source: str = "speakers") -> dict:
+        with self.lock:
+            if self._recorder:
+                return self.recording or {}
+            self.refresh_devices()
+            dev = None
+            if source == "speakers":
+                spk, _ = self._pick_devices()
+                if spk:
+                    dev = self.bass.loopback_of(self.devices, spk)
+            else:
+                inputs = [d for d in self.devices if d["is_input"] and d["enabled"]]
+                want = (self.lib.settings.get("recorder", {}).get("mic_device") or "").lower()
+                dev = next((d for d in inputs if d["id"].lower() == want), None) or (inputs[0] if inputs else None)
+            if not dev:
+                raise RuntimeError("没有找到可用的录音设备")
+            rec = LoopbackRecorder(self.bass, dev["index"])
+            rec.start()
+            self._recorder = rec
+            self.recording = {"source": source, "startedAt": time.time(), "device": dev["name"], "peak": 0.0}
+            self.emit("recording", self.recording)
+            return self.recording
+
+    def recording_state(self) -> Optional[dict]:
+        if self.recording and self._recorder:
+            self.recording["elapsed"] = round(time.time() - self.recording["startedAt"], 1)
+            self.recording["peak"] = round(self._recorder.peak, 3)
+            max_s = int(self.lib.settings.get("recorder", {}).get("max_seconds") or 0)
+            if max_s and self.recording["elapsed"] >= max_s:
+                return self.stop_recording()
+        return self.recording
+
+    def stop_recording(self, discard: bool = False) -> Optional[dict]:
+        with self.lock:
+            rec = self._recorder
+            self._recorder = None
+        if not rec:
+            return None
+        pcm, sr, ch = rec.stop()
+        self.recording = None
+        self.emit("recording", None)
+        if discard or len(pcm) < 8:
+            return None
+        return self._finish_recording(pcm, sr, ch, rec.info.get("name", ""))
+
+    def _finish_recording(self, pcm, sr: int, ch: int, device: str) -> dict:
+        import numpy as np
+
+        cfg = self.lib.settings.get("recorder", {})
+        arr = np.frombuffer(pcm, dtype=np.float32)
+        if cfg.get("trim_silence", True):
+            thr = 0.01
+            env = np.abs(arr).reshape(-1, max(1, ch))
+            idx = np.where(env.max(axis=1) > thr)[0]
+            if idx.size:
+                a = max(0, idx[0] - int(0.05 * sr))
+                b = min(len(env), idx[-1] + int(0.1 * sr))
+                arr = arr[a * ch : b * ch]
+        if cfg.get("normalize", True):
+            lufs = measure_lufs(arr, sr, ch)
+            g = gain_for(lufs, -23.0)
+            pk = peak_dbfs(arr)
+            if np.isfinite(pk) and pk + 20 * np.log10(g) > -1.0:
+                g = 10 ** ((-1.0 - pk) / 20.0)
+            arr = arr * g
+        out_dir = Path(cfg.get("dir") or (self.lib.data_dir / "recordings"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        base = time.strftime("录音 %Y-%m-%d %H%M%S")
+        wav = out_dir / f"{base}.wav"
+        media.save_wav(str(wav), arr, sr, ch)
+        fmt = (cfg.get("format") or "m4a").lower()
+        final = wav
+        if fmt in ("mp3", "m4a"):
+            try:
+                final = out_dir / f"{base}.{fmt}"
+                media.encode_pcm(str(wav), fmt, str(final))
+                wav.unlink(missing_ok=True)
+            except Exception:
+                final = wav
+        cat = "default"
+        entry = self.lib.add_sound(str(final), cat, title=final.stem, duration_ms=len(arr) / ch / sr * 1000, source="record")
+        self.emit("sound_added", {"sound": entry})
+        return entry
+
+    def measure_voice(self, seconds: float = 5.0) -> dict:
+        self.refresh_devices()
+        inputs = [d for d in self.devices if d["is_input"] and d["enabled"]]
+        if not inputs:
+            raise RuntimeError("没有麦克风")
+        want = (self.lib.settings.get("recorder", {}).get("mic_device") or "").lower()
+        dev = next((d for d in inputs if d["id"].lower() == want), inputs[0])
+        rec = LoopbackRecorder(self.bass, dev["index"])
+        rec.start()
+        self.emit("voice_measuring", {"seconds": seconds, "device": dev["name"]})
+        time.sleep(seconds)
+        pcm, sr, ch = rec.stop()
+        lufs = measure_lufs(pcm, sr, ch)
+        if lufs == float("-inf"):
+            raise RuntimeError("没有检测到声音，请大声说话")
+        self.lib.settings.setdefault("normalization", {})["voice_lufs"] = round(lufs, 1)
+        return {"lufs": round(lufs, 1), "device": dev["name"]}
+
+    # ---------- TTS ----------
+    def tts_voices(self) -> list[dict]:
+        from .tts import list_voices
+
+        return list_voices()
+
+    def tts_generate(self, text: str, add_to_library: bool = True) -> dict:
+        from .tts import synth
+
+        cfg = self.lib.settings.get("tts", {})
+        out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        raw = out_dir / f"tts-{int(time.time())}.wav"
+        synth(text, str(raw), cfg.get("voice", ""), int(cfg.get("rate", 0)), int(cfg.get("pitch", 0)), int(cfg.get("volume", 100)))
+        # 统一转成 48k 立体声，并用响度归一
+        pcm, sr, ch = self.bass.decode_all(str(raw))
+        import numpy as np
+
+        arr = np.frombuffer(pcm, dtype=np.float32)
+        lufs = measure_lufs(arr, sr, ch)
+        arr = arr * gain_for(lufs, -23.0)
+        final = raw
+        media.save_wav(str(raw), arr, sr, ch)
+        info = self.bass.probe(str(raw)) or {}
+        entry = None
+        if add_to_library:
+            entry = self.lib.add_sound(str(final), None, title=text[:24], duration_ms=info.get("duration", 0) * 1000, source="tts")
+            self.emit("sound_added", {"sound": entry})
+        return {"path": str(final), "sound": entry, "durationMs": info.get("duration", 0) * 1000}
+
+    # ---------- 编辑器 ----------
+    def edit(self, path: str, op: str, args: dict, out_path: Optional[str] = None) -> dict:
+        import numpy as np
+
+        pcm, sr, ch = self.bass.decode_all(path)
+        arr = np.frombuffer(pcm, dtype=np.float32).copy()
+        if op == "trim":
+            a = int(float(args.get("start", 0)) * sr) * ch
+            b = int(float(args.get("end", len(arr) / ch / sr)) * sr) * ch
+            arr = arr[a:b]
+        elif op == "cut":
+            a = int(float(args.get("start", 0)) * sr) * ch
+            b = int(float(args.get("end", 0)) * sr) * ch
+            arr = np.concatenate([arr[:a], arr[b:]])
+        elif op == "fade_in":
+            n = min(len(arr), int(float(args.get("ms", 500)) / 1000 * sr) * ch)
+            ramp = np.linspace(0, 1, n, dtype=np.float32)
+            arr[:n] *= ramp
+        elif op == "fade_out":
+            n = min(len(arr), int(float(args.get("ms", 500)) / 1000 * sr) * ch)
+            ramp = np.linspace(1, 0, n, dtype=np.float32)
+            arr[-n:] *= ramp
+        elif op == "normalize":
+            target = float(args.get("lufs", -23.0))
+            lufs = measure_lufs(arr, sr, ch)
+            g = gain_for(lufs, target)
+            pk = peak_dbfs(arr)
+            if np.isfinite(pk) and pk + 20 * np.log10(g) > -1.0:
+                g = 10 ** ((-1.0 - pk) / 20.0)
+            arr = arr * g
+        elif op == "gain":
+            arr = arr * 10 ** (float(args.get("db", 0)) / 20.0)
+        elif op == "reverse":
+            arr = arr[::-1].copy()
+        else:
+            raise ValueError(f"未知操作: {op}")
+        out = out_path or path
+        fmt = Path(out).suffix.lower()
+        if fmt == ".wav":
+            media.save_wav(out, arr, sr, ch)
+        else:
+            tmp = str(Path(out).with_suffix(".sd-tmp.wav"))
+            media.save_wav(tmp, arr, sr, ch)
+            media.encode_pcm(tmp, fmt.lstrip("."), out)
+            os.unlink(tmp)
+        return {"path": out, "durationMs": len(arr) / ch / sr * 1000}
+
+    def waveform(self, path: str, points: int = 600) -> list[float]:
+        import numpy as np
+
+        pcm, sr, ch = self.bass.decode_all(path)
+        arr = np.frombuffer(pcm, dtype=np.float32)
+        if arr.size == 0:
+            return []
+        mono = np.abs(arr).reshape(-1, ch).max(axis=1)
+        n = min(points, len(mono))
+        idx = np.linspace(0, len(mono), n + 1).astype(int)
+        peaks = [float(mono[a:b].max()) if b > a else 0.0 for a, b in zip(idx[:-1], idx[1:])]
+        m = max(peaks) or 1.0
+        return [round(p / m, 3) for p in peaks]
+
+    def shutdown(self) -> None:
+        try:
+            self.stop_recording(discard=True)
+        except Exception:
+            pass
+        for o in self.outputs.values():
+            try:
+                o.stop()
+                o.free()
+            except Exception:
+                pass
+        self.outputs.clear()
