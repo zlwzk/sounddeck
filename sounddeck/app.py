@@ -37,6 +37,13 @@ def install_crash_log() -> None:
         hook(args.exc_type, args.exc_value, args.exc_traceback)
 
     threading.excepthook = thread_hook
+    # 原生崩溃（如 BASS 的 0xC0000005）不会走 excepthook；开启 faulthandler 把崩溃瞬间的 Python 栈写入 crash.log
+    try:
+        import faulthandler
+
+        faulthandler.enable(file=open(LOG_DIR / "crash.log", "a", encoding="utf-8"), all_threads=True)
+    except Exception:
+        pass
 
 
 def is_single_instance() -> bool:

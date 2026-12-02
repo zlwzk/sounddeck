@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import threading
@@ -330,6 +331,11 @@ class App:
                 "selectedCategory": self.lib.data.get("selected_category"),
                 "selectedSound": self.lib.data.get("selected_sound"),
             }
+
+        @api.get("/api/settings")
+        async def get_settings():
+            # 启动时前端用此接口恢复语言 / 密度（之前只有 POST，导致「中/EN」按钮看似无效）
+            return self.lib.settings
 
         @api.post("/api/settings")
         async def settings(request: Request):
@@ -842,6 +848,31 @@ class App:
             except Exception as exc:
                 raise HTTPException(400, str(exc))
 
+        @api.post("/api/editor/snapshot")
+        async def editor_snapshot(request: Request):
+            """编辑前备份源文件（供「撤销」恢复）。"""
+            path = (await request.json()).get("path", "")
+            if not self._allowed_path(path) or not Path(path).is_file():
+                raise HTTPException(403)
+            bdir = Path(os.environ.get("APPDATA", str(Path.home()))) / "SoundDeck" / "editor-backups"
+            bdir.mkdir(parents=True, exist_ok=True)
+            bk = bdir / f"{int(time.time() * 1000)}-{Path(path).name}"
+            await asyncio.to_thread(shutil.copy2, path, bk)
+            for old in sorted(bdir.glob("*"), key=lambda p: p.stat().st_mtime)[:-30]:
+                old.unlink(missing_ok=True)
+            return {"backup": str(bk)}
+
+        @api.post("/api/editor/restore")
+        async def editor_restore(request: Request):
+            body = await request.json()
+            path, bk = body.get("path", ""), body.get("backup", "")
+            if not self._allowed_path(path) or not self._allowed_path(bk) or not Path(bk).is_file():
+                raise HTTPException(403)
+            await asyncio.to_thread(shutil.copy2, bk, path)
+            await asyncio.to_thread(self.engine.forget_sounds, [s["id"] for s in self.lib.data["sounds"] if s.get("path") == path])
+            self.lib.emit("library_changed", {})
+            return {"ok": True}
+
         # ---------- 热栏 ----------
         @api.post("/api/hotbar/add")
         async def hotbar_add(request: Request):
@@ -1165,4 +1196,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.2.2"
+__version__ = "1.2.3"

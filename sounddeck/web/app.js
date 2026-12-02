@@ -67,7 +67,7 @@
       case "library_changed": loadLibrary(); break;
       case "error": toast("出错了", data.message, "err"); break;
       case "preparing": toast("正在准备", `正在转换「${data.title}」（视频首次播放需要几秒）`); break;
-      case "recording": S.recording = data; if (S.recTimer) renderRecordingPanel(); break;
+      case "recording": S.recording = data; if (data && $("#recTime")) { $("#recTime").textContent = fmt((data.elapsed || 0) * 1000); const pk = $("#recPeak"); if (pk) pk.style.width = Math.min(100, (data.peak || 0) * 120) + "%"; } break;
       case "voice_measuring": toast("正在测量语音响度", `${data.device} · 请正常说话 ${data.seconds} 秒`); break;
       case "hotkeys": $("#hotkeyBtn").classList.toggle("on", !!data.enabled); break;
       case "selection": if (data.categoryId) { S.currentCat = data.categoryId; renderSidebar(); renderTable(); } break;
@@ -133,9 +133,9 @@
   function renderTagBar() {
     const bar = $("#tagBar"); if (!bar || !S.lib) return;
     const all = new Set(); S.lib.sounds.forEach((s) => (s.tags || []).forEach((t) => all.add(t)));
-    if (!all.size && !S.tags.size) { bar.style.display = "none"; return; }
+    if (S.tagBarHidden) { bar.style.display = "none"; return; }
     bar.style.display = "";
-    bar.innerHTML = `<span class="hint">${T("标签")}:</span>` + [...all].sort().map((t) => `<span class="tag ${S.tags.has(t) ? "on" : ""}" data-tag="${esc(t)}">${esc(t)}</span>`).join("") + `<span class="tag tag-add" id="tagAdd">＋</span>`;
+    bar.innerHTML = `<span class="hint">${T("标签")}:</span>` + (all.size ? [...all].sort().map((t) => `<span class="tag ${S.tags.has(t) ? "on" : ""}" data-tag="${esc(t)}">${esc(t)}</span>`).join("") : `<span class="hint">${S.lang === "en" ? "No tags yet — add one with ＋" : "还没有标签，点 ＋ 新建"}</span>`) + `<span class="tag tag-add" id="tagAdd">＋</span>`;
     bar.onclick = (e) => { const t = e.target.closest("[data-tag]"); if (t) { const v = t.dataset.tag; S.tags.has(v) ? S.tags.delete(v) : S.tags.add(v); renderTagBar(); renderTable(); } else if (e.target.id === "tagAdd") tagDialog(null); };
   }
   function applyColumns() {
@@ -512,7 +512,7 @@
     const save = async (patch) => { await api("/api/settings", "POST", patch); Object.assign(S.lib.settings, patch); };
     m.addEventListener("click", (e) => { const t = e.target.closest("[data-theme-pick]"); if (t) { $$("[data-theme-pick]", m).forEach((x) => x.classList.remove("on")); t.classList.add("on"); applyTheme(t.dataset.themePick); save({ theme: t.dataset.themePick }); } });
     $("#wzLang", m).onchange = (e) => { save({ language: e.target.value }); location.reload(); };
-    $("#wzVb", m).onclick = () => window.pywebview?.api?.open_url?.("https://vb-audio.com/Cable/");
+    $("#wzVb", m) && ($("#wzVb", m).onclick = () => window.pywebview?.api?.open_url ? window.pywebview.api.open_url("https://vb-audio.com/Cable/") : window.open("https://vb-audio.com/Cable/", "_blank"));
     $("#wzMic", m).onchange = (e) => save({ mic_device: e.target.value || null });
     $("#wzTestMic", m).onclick = () => { const s = S.lib.sounds[0]; if (s) api(`/api/sounds/${s.id}/play`, "POST", { mode: "mic" }); };
     $("#wzFolder", m).onclick = () => folderDialog();
@@ -726,7 +726,10 @@
     wave.onmousemove = (e) => { if (dragX == null) return; const a = Math.min(pxToSec(dragX), pxToSec(e.offsetX)), b = Math.max(pxToSec(dragX), pxToSec(e.offsetX)); sel = [a, b]; const el = $("#waveSel", m); el.style.display = ""; el.style.left = Math.min(dragX, e.offsetX) + "px"; el.style.width = Math.abs(e.offsetX - dragX) + "px"; $("#edInfo", m).textContent = `${S.lang === "en" ? "Selection" : "选区"} ${fmt(a * 1000)} – ${fmt(b * 1000)}`; syncInputs(); };
     wave.onmouseup = () => { dragX = null; if (sel && sel[1] - sel[0] < 0.02) { sel = null; $("#waveSel", m).style.display = "none"; syncInputs(); } draw(); };
     const apply = async (op, args) => {
-      history.push(path);
+      // 先备份源文件，撤销时真正恢复（之前只是记录路径，撤销没有实际效果）
+      let snap = null;
+      try { snap = await api("/api/editor/snapshot", "POST", { path }); } catch {}
+      history.push({ path, backup: snap?.backup || null });
       try { const r = await api("/api/editor", "POST", { path, op, args }); path = r.path; sel = null; $("#waveSel", m).style.display = "none"; await load(); api("/api/scan/all", "POST", {}).catch(() => {}); }
       catch (e) { toast("编辑失败", e.message, "err"); }
     };
@@ -742,7 +745,7 @@
     $("#edRmSil", m).onclick = () => { const v = askNum(S.lang === "en" ? "Remove silences longer than (ms)" : "去除长于此的静音（毫秒）", "400"); if (v) apply("remove_silence", { threshold_db: -40, min_ms: v, pad_ms: 60 }); };
     $("#edOverlay", m).onclick = async () => { try { const files = await pickFiles(); if (!files?.length) return; const off = askNum(S.lang === "en" ? "Start overlay at (seconds)" : "叠加起始位置（秒）", "0") ?? 0; await apply("overlay", { path: files[0], offset: off, gain_db: 0 }); } catch (e) { toast(S.lang === "en" ? "Overlay failed" : "叠加失败", e.message, "err"); } };
     $("#edSlice", m).onclick = async () => { if (!sel) { toast(S.lang === "en" ? "Select a region first" : "请先在波形上拖出选区"); return; } try { const name = prompt(S.lang === "en" ? "Name for the new sound" : "新声音名称", `${s.title}-切片`); if (name === null) return; const r = await api("/api/editor/slice", "POST", { path: s.path, start: sel[0], end: sel[1], title: name, format: $("#edFmt", m).value, categoryId: s.categoryId }); toast(S.lang === "en" ? "Saved as new sound" : "已另存为新声音", `${name} · ${fmt(r.durationMs)}`, "ok"); } catch (e) { toast(S.lang === "en" ? "Slice failed" : "切片失败", e.message, "err"); } };
-    $("#edUndo", m).onclick = async () => { if (!history.length) return; path = history.pop(); await load(); };
+    $("#edUndo", m).onclick = async () => { if (!history.length) return; const h = history.pop(); try { if (h.backup) { await api("/api/editor/restore", "POST", { path: h.path, backup: h.backup }); } path = h.path; await load(); api("/api/scan/all", "POST", {}).catch(() => {}); } catch (e) { toast(S.lang === "en" ? "Undo failed" : "撤销失败", e.message, "err"); } };
     $("#edPlay", m).onclick = () => { const a = new Audio("/api/editor/file?path=" + encodeURIComponent(path)); a.play(); };
     $("#edPlaySel", m).onclick = () => { if (!sel) return; const a = new Audio("/api/editor/file?path=" + encodeURIComponent(path)); a.currentTime = sel[0]; a.play(); setTimeout(() => a.pause(), (sel[1] - sel[0]) * 1000); };
     $("#edSaveAs", m).onclick = async () => {
@@ -854,26 +857,40 @@
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="section">SoundDeck ${"1.2.2"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="section">SoundDeck ${"1.2.3"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
+      bindBody(); // 每个标签页的按钮只存在于该页，切换后必须重新绑定
     };
     body.dataset.tab = tab; render();
     $$(".tab", m).forEach((el) => el.onclick = () => { $$(".tab", m).forEach((x) => x.classList.remove("on")); el.classList.add("on"); body.dataset.tab = el.dataset.tab; render(); });
-    $("#s_refresh", m).onclick = () => settingsDialog("devices");
-    $("#s_updnow", m).onclick = async () => { const b = $("#s_updnow", m); b.disabled = true; try { const r = await api("/api/update/check?force=1"); $("#s_updnote", m).textContent = updateNote(r); if (r.update) offerUpdate(r); } catch (e) { $("#s_updnote", m).textContent = T("检查失败"); } b.disabled = false; };
-    $("#s_measure", m).onclick = async () => { try { const r = await api("/api/voice/measure", "POST", { seconds: 5 }); $("#s_voice", m).textContent = r.lufs; toast("语音响度", `${r.lufs} LUFS（${r.device}）`, "ok"); } catch (e) { toast("测量失败", e.message, "err"); } };
-    $("#s_vas_pick", m).onclick = async () => { const f = await pickFiles(); if (f && f[0]) $("#s_vas", m).value = f[0]; };
-    $("#s_testspk", m).onclick = () => api("/api/sounds/" + (S.lib.sounds[0]?.id || "") + "/play", "POST", { mode: "speakers" }).catch(() => {});
-    $("#s_testmic", m).onclick = () => api("/api/sounds/" + (S.lib.sounds[0]?.id || "") + "/play", "POST", { mode: "mic" }).catch(() => {});
-    $("#s_vbcable", m).onclick = () => window.pywebview?.api?.open_url?.("https://vb-audio.com/Cable/");
-    $("#s_dirpick", m).onclick = async () => { const p = await pickFolder(); if (p) $("#s_dir", m).value = p; };
-    $("#s_connect", m).onclick = () => { closeModal(); connectDialog(); };
-    $("#akAdd", m).onclick = () => { const stt = S.lib.settings; stt.autokeys.rules = stt.autokeys.rules || []; stt.autokeys.rules.push({ id: Date.now(), enabled: true, key: "V", only_hotkey: true, how: "hold", when: "always", apps: [], lead_ms: 120, tail_ms: 500 }); settingsDialog("autokeys"); };
-    $$("[data-sh]", m).forEach((b) => b.onclick = async () => { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { sh[b.dataset.sh] = r.hotkey; $("#sh_" + b.dataset.sh, m).textContent = r.label; } });
-    $$("[data-shclear]", m).forEach((b) => b.onclick = () => { delete sh[b.dataset.shclear]; $("#sh_" + b.dataset.shclear, m).textContent = "未设置"; });
-    $$("[data-akdel]", m).forEach((b) => b.onclick = () => { S.lib.settings.autokeys.rules.splice(+b.dataset.akdel, 1); settingsDialog("autokeys"); });
+    // 标签页内的按钮：存在才绑定（之前对不存在的元素直接赋 onclick 会抛 TypeError，导致后面的「保存」等按钮全部失效）
+    function on(id, fn) { const el = $("#" + id, m); if (el) el.onclick = fn; }
+    function bindBody() {
+      on("s_refresh", () => settingsDialog("devices"));
+      on("s_updnow", async () => { const b = $("#s_updnow", m); b.disabled = true; try { const r = await api("/api/update/check?force=1"); $("#s_updnote", m).textContent = updateNote(r); if (r.update) offerUpdate(r); } catch (e) { $("#s_updnote", m).textContent = T("检查失败"); } b.disabled = false; });
+      on("s_measure", async () => { try { const r = await api("/api/voice/measure", "POST", { seconds: 5 }); $("#s_voice", m).textContent = r.lufs; toast("语音响度", `${r.lufs} LUFS（${r.device}）`, "ok"); } catch (e) { toast("测量失败", e.message, "err"); } });
+      on("s_vas_pick", async () => { const f = await pickFiles(); if (f && f[0]) $("#s_vas", m).value = f[0]; });
+      on("s_testspk", () => api("/api/sounds/" + (S.lib.sounds[0]?.id || "") + "/play", "POST", { mode: "speakers" }).catch(() => {}));
+      on("s_testmic", () => api("/api/sounds/" + (S.lib.sounds[0]?.id || "") + "/play", "POST", { mode: "mic" }).catch(() => {}));
+      on("s_vbcable", (e) => { e?.preventDefault?.(); if (window.pywebview?.api?.open_url) window.pywebview.api.open_url("https://vb-audio.com/Cable/"); else window.open("https://vb-audio.com/Cable/", "_blank"); });
+      on("s_dirpick", async () => { const p = await pickFolder(); if (p) $("#s_dir", m).value = p; });
+      on("s_connect", () => { closeModal(); connectDialog(); });
+      on("akAdd", () => { const stt = S.lib.settings; stt.autokeys.rules = stt.autokeys.rules || []; stt.autokeys.rules.push({ id: Date.now(), enabled: true, key: "V", only_hotkey: true, how: "hold", when: "always", apps: [], lead_ms: 120, tail_ms: 500 }); settingsDialog("autokeys"); });
+      $$("[data-sh]", body).forEach((b) => b.onclick = async () => { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { sh[b.dataset.sh] = r.hotkey; $("#sh_" + b.dataset.sh, m).textContent = r.label; } });
+      $$("[data-shclear]", body).forEach((b) => b.onclick = () => { delete sh[b.dataset.shclear]; $("#sh_" + b.dataset.shclear, m).textContent = "未设置"; });
+      $$("[data-akdel]", body).forEach((b) => b.onclick = () => { S.lib.settings.autokeys.rules.splice(+b.dataset.akdel, 1); settingsDialog("autokeys"); });
+      const cols = $("#s_columns", m); if (cols) cols.onclick = columnDialog;
+      const wz = $("#s_wizard", m); if (wz) wz.onclick = () => { closeModal(); wizard(); };
+      $("#s_fadein", m)?.addEventListener("input", (e) => { $("#s_fadeinv", m).textContent = e.target.value + " ms"; });
+      $("#s_fadeout", m)?.addEventListener("input", (e) => { $("#s_fadeoutv", m).textContent = e.target.value + " ms"; });
+      $("#s_previewvol", m)?.addEventListener("input", (e) => { $("#s_previewvolv", m).textContent = e.target.value + "%"; });
+      $("#s_micboost", m)?.addEventListener("input", (e) => { const v = $("#s_boostv", m); if (v) v.textContent = e.target.value + " dB"; });
+      on("s_export", async () => { try { const cfg = await api("/api/config/export"); const target = window.pywebview?.api?.pick_save ? await window.pywebview.api.pick_save("SoundDeck.json") : null; if (!target) { const blob = new Blob([JSON.stringify(cfg)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "SoundDeck.json"; a.click(); return; } await api("/api/config/write", "POST", { path: target.replace(/\.json$/i, "") + ".json", data: cfg }); toast("已导出", target, "ok"); } catch (e) { toast("导出失败", e.message, "err"); } });
+      on("s_import", async () => { try { const files = await pickFiles(); if (!files?.length) return; const r = await api("/api/config/read", "POST", { path: files[0] }); toast("导入完成", `${r.sounds} 个声音（合并）`, "ok"); loadLibrary(); } catch (e) { toast("导入失败", e.message, "err"); } });
+    }
+    bindBody();
     $("#setSave", m).onclick = async () => {
       const patch = {};
       const g = (id) => $("#" + id, m)?.value;
@@ -896,13 +913,6 @@
       catch (e) { toast("保存失败", e.message, "err"); }
     };
     $$("[data-thm]", m).forEach((el) => el.onclick = () => { $$("[data-thm]", m).forEach((x) => x.classList.remove("on")); el.classList.add("on"); });
-    const cols = $("#s_columns", m); if (cols) cols.onclick = columnDialog;
-    const wz = $("#s_wizard", m); if (wz) wz.onclick = () => { closeModal(); wizard(); };
-    $("#s_fadein", m)?.addEventListener("input", (e) => { $("#s_fadeinv", m).textContent = e.target.value + " ms"; });
-    $("#s_fadeout", m)?.addEventListener("input", (e) => { $("#s_fadeoutv", m).textContent = e.target.value + " ms"; });
-    $("#s_previewvol", m)?.addEventListener("input", (e) => { $("#s_previewvolv", m).textContent = e.target.value + "%"; });
-    const ex = $("#s_export", m); if (ex) ex.onclick = async () => { try { const cfg = await api("/api/config/export"); const target = window.pywebview?.api?.pick_save ? await window.pywebview.api.pick_save("SoundDeck.json") : null; if (!target) { const blob = new Blob([JSON.stringify(cfg)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "SoundDeck.json"; a.click(); return; } const fs = window.pywebview?.api; await api("/api/config/write", "POST", { path: target.replace(/\.json$/i, "") + ".json", data: cfg }); toast("已导出", target, "ok"); } catch (e) { toast("导出失败", e.message, "err"); } };
-    const im = $("#s_import", m); if (im) im.onclick = async () => { try { const files = await pickFiles(); if (!files?.length) return; const r = await api("/api/config/read", "POST", { path: files[0] }); toast("导入完成", `${r.sounds} 个声音（合并）`, "ok"); loadLibrary(); } catch (e) { toast("导入失败", e.message, "err"); } };
   }
   function akRuleHtml(r, i) {
     return `<div class="rule" data-ak="${r.id || i}"><div class="rh"><b>规则 ${i + 1}</b><span class="del" data-akdel="${i}">删除</span></div>
@@ -944,7 +954,7 @@
     // v1.1 工具
     $("#sortSel").onchange = (e) => { S.sort = e.target.value; S.sortDir = 1; renderTable(); };
     $("#sortSel").ondblclick = () => { S.sortDir *= -1; renderTable(); };
-    $("#btnTagFilter").onclick = () => { $("#tagBar").style.display = $("#tagBar").style.display === "none" ? "" : "none"; renderTagBar(); };
+    $("#btnTagFilter").onclick = () => { S.tagBarHidden = !S.tagBarHidden; renderTagBar(); };
     $("#btnColumns").onclick = columnDialog;
     $("#btnMarket").onclick = marketDialog;
     $("#btnStats").onclick = statsDialog;
