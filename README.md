@@ -3,10 +3,18 @@
 > **Soundpad 全功能复刻 + 升级版**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.1.1-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.2.0-4f8cff)
 
 ---
 
+## ✨ v1.2.0 新增
+
+| 类别 | 内容 |
+| --- | --- |
+| **联动修复** | 真实的更新检查（比对 GitHub Release，发现新版弹提示）；语音激活提示音随 Auto Keys 按下 PTT 时自动播放；「静音麦克风」可绑定为全局热键 |
+| **任务流** | 新增步骤类型：随机播放 / 分类内随机、停止并清空队列、切换播放模式、调节音量、纯等待 |
+| **编辑器** | 变速（保音高）、变调（保时长）、裁首尾静音、去除中间静音、叠加另一段音频 |
+| **搜索与统计** | 支持拼音全拼搜索；统计面板新增「按触发方式」（界面 / 热键 / 手机 / 任务流） |
 ## ✨ v1.1.0 新增（26 项）
 
 | 分类 | 功能 | 说明 |
@@ -33,7 +41,7 @@
 | | 首次使用向导 | 主题语言 → 虚拟麦 → 第一个文件夹 → 第一个热键 → 完成 |
 | | 中 / 英多语言 | 顶栏一键切换，手机遥控页同步 |
 | **手机遥控** | 热栏页 + 搜索 + 队列 | 底部五页：热栏 / 分类（含收藏、全部）/ 搜索（拼音、标签、排序）/ 队列与任务流 / 设置；长按出「下一首 / 入队 / 收藏」；可拖动进度、麦克风静音、触感反馈 |
-| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.1.1.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
+| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.2.0.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
 
 > 已知取舍：「把文件拖到桌面任意位置按住 Alt 即入库」需要全局拖放钩子，Windows 不允许拦截其他程序的拖放，因此改为**拖到常驻悬浮窗即入库**。语音识别触发当前为预留字段，未开启识别引擎。
 
@@ -74,7 +82,7 @@
 
 ## 二、安装与首次使用
 
-1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.1.1.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
+1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.2.0.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
 2. **安装虚拟声卡**（只需一次，免费）：[VB-Audio Virtual Cable](https://vb-audio.com/Cable/) → 重启。首次启动的向导会引导你完成后续步骤。
 3. 运行 SoundDeck：
    - 「添加文件夹库」选择你的音效/游戏目录（例如游戏 `sound` 目录），自动识别并显示时长。

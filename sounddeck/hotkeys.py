@@ -28,6 +28,7 @@ SPECIAL_ACTIONS = {
     "volume_down": "扬声器音量 -",
     "volume_up": "扬声器音量 +",
     "mute": "静音扬声器",
+    "mic_mute": "静音麦克风输出",
     "mode_default": "播放模式：双路",
     "mode_speakers": "播放模式：扬声器",
     "mode_mic": "播放模式：麦克风",

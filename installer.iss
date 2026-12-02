@@ -1,6 +1,6 @@
 ﻿; SoundDeck Inno Setup 脚本 — 安装包 / 开机自启 / 桌面图标
 ; 编译：ISCC.exe installer.iss  →  dist\SoundDeck-Setup-<版本>.exe
-#define Version "1.1.1"
+#define Version "1.2.0"
 #define AppName "SoundDeck"
 #define AppExe "SoundDeck.exe"
 #define AppPublisher "zlwzk"

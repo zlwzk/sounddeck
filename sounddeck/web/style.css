@@ -339,3 +339,7 @@ tr.previewing td { background: rgba(79, 140, 255, .12) !important; }
 .remote-tabs { display: flex; gap: 6px; padding: 8px 10px 0; }
 .remote-tabs .rt { flex: 1; text-align: center; padding: 8px; border-radius: 10px; background: var(--bg-3); color: var(--fg-2); font-weight: 600; }
 .remote-tabs .rt.on { background: var(--accent); color: #fff; }
+
+/* 更新提示 */
+.upd-note { margin-left: 8px; opacity: .75; font-size: 12px; }
+.toast.upd { border-left: 3px solid var(--accent, #4f8cff); }

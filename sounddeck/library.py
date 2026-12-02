@@ -13,6 +13,7 @@ from typing import Callable, Optional
 AUDIO_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wma", ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".ts", ".m2ts"}
 NATIVE_EXTS = {".mp3", ".wav", ".flac", ".opus", ".m4a", ".aac"}  # BASS 直接解码；其余走 ffmpeg
 VIDEO_EXTS = {".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".ts", ".m2ts"}
+WF_STEP_TYPES = ("sound", "random", "stop_all", "mode", "volume", "delay")  # 任务流步骤类型
 
 DEFAULT_SETTINGS: dict = {
     "play_mode": "both",  # both | speakers | mic
@@ -36,7 +37,7 @@ DEFAULT_SETTINGS: dict = {
     "hotkeys_enabled": True,
     "numpad": {"enabled": True, "modifier": "alt"},
     "index_hotkeys": {"enabled": False, "modifier": "ctrl+alt"},
-    "recorder": {"format": "m4a", "insert": "end", "normalize": True, "trim_silence": True, "max_seconds": 300, "dir": "", "source": "speakers", "mute_mic_while_recording": True, "block_mic_during_playback": False},
+    "recorder": {"format": "m4a", "insert": "end", "normalize": True, "trim_silence": True, "max_seconds": 300, "dir": "", "source": "speakers", "mute_mic_while_recording": True},
     "autokeys": {"enabled": False, "rules": []},
     "remote": {"enabled": True, "port": 0, "token": ""},
     "autostart": False,
@@ -54,6 +55,21 @@ DEFAULT_SETTINGS: dict = {
 
 def new_id() -> str:
     return uuid.uuid4().hex[:12]
+
+
+def pinyin_full(text: str) -> str:
+    """全拼（按键精灵 → anjianjingling）。"""
+    try:
+        from pypinyin import lazy_pinyin
+
+        return "".join(lazy_pinyin(text, errors="default")).lower().replace(" ", "")
+    except Exception:
+        return ""
+
+
+def search_py(text: str) -> str:
+    """搜索用拼音串：首字母 + 空格 + 全拼，二者都可用 includes 匹配。"""
+    return f"{pinyin_initials(text)} {pinyin_full(text)}".strip()
 
 
 def pinyin_initials(text: str) -> str:
@@ -300,7 +316,7 @@ class Library:
             "playMode": None,  # None = 跟随全局；"speakers" | "mic" | "both"
             "voiceTrigger": "",  # 可选语音触发词
         }
-        entry["py"] = pinyin_initials(entry["title"])
+        entry["py"] = search_py(entry["title"])
         self.data["sounds"].append(entry)
         return entry
 
@@ -314,11 +330,11 @@ class Library:
             if k in allowed:
                 s[k] = v
         if "tags" in patch:
-            s["py"] = pinyin_initials(s["title"] + " " + " ".join(s.get("tags") or []))
+            s["py"] = search_py(s["title"] + " " + " ".join(s.get("tags") or []))
         return s
 
-    def add_history(self, sid: str) -> None:
-        self.data.setdefault("history", []).append({"id": sid, "at": int(time.time() * 1000)})
+    def add_history(self, sid: str, by: str = "ui") -> None:
+        self.data.setdefault("history", []).append({"id": sid, "at": int(time.time() * 1000), "by": by or "ui"})
         self.data["history"] = self.data["history"][-500:]
 
     def stats(self) -> dict:
@@ -336,9 +352,15 @@ class Library:
             cnt = sum(1 for h in self.data.get("history", []) if start <= h["at"] < start + 86400000)
             days.append({"day": time.strftime("%m-%d", time.localtime((start + 86400000) / 1000)), "count": cnt})
         unused = [s for s in self.data["sounds"] if not s.get("playCount")]
+        by_trigger: dict[str, int] = {}
+        for h in self.data.get("history", []):
+            k = h.get("by") or "ui"
+            by_trigger[k] = by_trigger.get(k, 0) + 1
+        trigger_names = {"ui": "界面点击", "hotkey": "热键", "remote": "手机遥控", "workflow": "任务流", "preview": "试听"}
         return {
             "total": len(self.data["sounds"]),
             "totalPlays": sum(int(s.get("playCount") or 0) for s in self.data["sounds"]),
+            "byTrigger": [{"key": k, "name": trigger_names.get(k, k), "count": v} for k, v in sorted(by_trigger.items(), key=lambda kv: kv[1], reverse=True)],
             "top": [{"id": s["id"], "title": s["title"], "count": s.get("playCount") or 0} for s in sorted(self.data["sounds"], key=lambda s: s.get("playCount") or 0, reverse=True)[:10]],
             "byCategory": [{"name": k, "count": v} for k, v in sorted(by_cat.items(), key=lambda kv: kv[1], reverse=True)],
             "recentDays": days,
@@ -359,7 +381,10 @@ class Library:
         wf.setdefault("repeat", 0)
         for i, st in enumerate(wf["steps"]):
             st.setdefault("delayMs", 0)
-            if not self.sound(st.get("soundId")):
+            st.setdefault("type", "sound")
+            if st["type"] not in WF_STEP_TYPES:
+                raise ValueError(f"第 {i + 1} 步的类型无效：{st['type']}")
+            if st["type"] == "sound" and not self.sound(st.get("soundId")):
                 raise ValueError(f"第 {i + 1} 步的声音不存在")
         idx = next((i for i, w in enumerate(wfs) if w["id"] == wid), None)
         if idx is None:
@@ -475,7 +500,7 @@ class Library:
                 s["title"] = stem
         else:
             s["title"] = new_title
-            s["py"] = pinyin_initials(new_title + " " + " ".join(s.get("tags") or []))
+            s["py"] = search_py(new_title + " " + " ".join(s.get("tags") or []))
         return s
 
     def bump_play(self, sid: str) -> None:
@@ -509,8 +534,8 @@ class Library:
         """为缺少拼音首字母字段的声音补齐（旧库升级时调用一次）。"""
         n = 0
         for s in self.data["sounds"]:
-            if not s.get("py"):
-                s["py"] = pinyin_initials(s["title"] + " " + " ".join(s.get("tags") or []))
+            if not s.get("py") or " " not in s["py"]:
+                s["py"] = search_py(s["title"] + " " + " ".join(s.get("tags") or []))
                 n += 1
             s.setdefault("tags", [])
             s.setdefault("volume", None)

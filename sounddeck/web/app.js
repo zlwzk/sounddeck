@@ -167,7 +167,7 @@
       <div class="field"><label>${T("标签")}</label><div class="v"><input type="text" id="ppTags" value="${esc((s.tags || []).join(", "))}" placeholder="逗号分隔"></div></div>
       <div class="field"><label>${S.lang === "en" ? "Volume override" : "单独音量"}</label><div class="v"><select id="ppVolUse"><option value="0" ${s.volume == null ? "selected" : ""}>${S.lang === "en" ? "Follow global" : "跟随全局"}</option><option value="1" ${s.volume != null ? "selected" : ""}>${S.lang === "en" ? "Custom" : "单独设置"}</option></select><input type="range" id="ppVol" min="0" max="150" value="${Math.round((s.volume ?? 1) * 100)}" ${s.volume == null ? "disabled" : ""}><span id="ppVolV">${Math.round((s.volume ?? 1) * 100)}%</span></div></div>
       <div class="field"><label>${S.lang === "en" ? "Output mode" : "输出模式"}</label><div class="v"><select id="ppMode"><option value="" ${!s.playMode ? "selected" : ""}>${S.lang === "en" ? "Follow global" : "跟随全局"}</option><option value="speakers" ${s.playMode === "speakers" ? "selected" : ""}>${S.lang === "en" ? "Speakers only" : "仅扬声器"}</option><option value="mic" ${s.playMode === "mic" ? "selected" : ""}>${S.lang === "en" ? "Mic only" : "仅麦克风"}</option><option value="both" ${s.playMode === "both" ? "selected" : ""}>${S.lang === "en" ? "Both" : "双路"}</option></select></div></div>
-      <div class="field"><label>${S.lang === "en" ? "Voice trigger word" : "语音触发词（预留）"}</label><div class="v"><input type="text" id="ppVoice" value="${esc(s.voiceTrigger || "")}" placeholder="${S.lang === "en" ? "e.g. applause" : "例如：鼓掌"}"><span class="hint">${S.lang === "en" ? "Stored for future voice-trigger feature" : "已保存，语音触发功能将在后续版本启用"}</span></div></div>
+      <div class="field"><label>${S.lang === "en" ? "Voice trigger word (coming soon)" : "语音触发词（即将推出）"}</label><div class="v"><input type="text" id="ppVoice" value="${esc(s.voiceTrigger || "")}" placeholder="${S.lang === "en" ? "e.g. applause" : "例如：鼓掌"}"><span class="hint">${S.lang === "en" ? "Stored for future voice-trigger feature" : "已保存，语音触发功能将在后续版本启用"}</span></div></div>
       </div><div class="modal-f"><button class="btn primary" id="ppSave">${S.lang === "en" ? "Save" : "保存"}</button></div>`, "sm");
     $("#ppVolUse", m).onchange = (e) => { const on = e.target.value === "1"; $("#ppVol", m).disabled = !on; };
     $("#ppVol", m).oninput = (e) => { $("#ppVolV", m).textContent = e.target.value + "%"; };
@@ -380,7 +380,7 @@
       ${q.length ? `<button class="btn" id="qSaveAsWf">${S.lang === "en" ? "Save queue as workflow" : "把队列存为任务流"}</button>` : ""}
       <div class="section">${T("任务流")} <button class="mini" id="wfNew">＋</button></div>
       <div class="note">${S.lang === "en" ? "Steps play in order; after each step waits its delay before the next." : "按顺序播放每一步；每步播完后等待「间隔」再进行下一步，可整体重复。"}</div>
-      ${wfs.length ? wfs.map((w) => `<div class="wf-card ${runningId === w.id ? "wf-running" : ""}"><div class="name">${esc(w.name)}</div><div class="steps">${(w.steps || []).map((st, i) => { const s = S.lib.sounds.find((x) => x.id === st.soundId); return `${i + 1}. ${esc(s ? s.title : "?")} → 等 ${((st.delayMs || 0) / 1000).toFixed(1)}s`; }).join("<br>")}${w.repeat ? `<br>${S.lang === "en" ? "Repeat" : "重复"} ×${w.repeat}` : ""}</div>
+      ${wfs.length ? wfs.map((w) => `<div class="wf-card ${runningId === w.id ? "wf-running" : ""}"><div class="name">${esc(w.name)}</div><div class="steps">${(w.steps || []).map((st, i) => { const s = S.lib.sounds.find((x) => x.id === st.soundId); const c = S.lib.categories.find((x) => x.id === st.categoryId); const en = S.lang === "en"; const lbl = { sound: s ? s.title : "?", random: c ? (en ? "Random in " : "随机：") + c.name : en ? "Random (library)" : "全库随机", delay: en ? "Wait" : "等待", stop_all: en ? "Stop & clear" : "停止并清空", mode: (en ? "Mode → " : "模式 → ") + ({ both: en ? "Both" : "双路", speakers: en ? "Speakers" : "扬声器", mic: en ? "Mic" : "麦克风" }[st.mode] || st.mode), volume: `${st.target === "mic" ? (en ? "Mic" : "麦克风") : (en ? "Speakers" : "扬声器")} ${Math.round((st.volume ?? 1) * 100)}%` }[st.type || "sound"] || st.type; return `${i + 1}. ${esc(lbl)} → ${en ? "wait " : "等 "}${((st.delayMs || 0) / 1000).toFixed(1)}s`; }).join("<br>")}${w.repeat ? `<br>${S.lang === "en" ? "Repeat" : "重复"} ×${w.repeat}` : ""}</div>
         ${runningId === w.id ? `<div class="progress"><i style="width:${wf.total ? ((wf.step + 1) / wf.total * 100) : 0}%"></i></div><button class="btn danger" id="wfStop">${S.lang === "en" ? "Stop" : "停止"}</button>` : `<button class="btn primary" data-wfrun="${w.id}">▶ ${S.lang === "en" ? "Run" : "运行"}</button> <button class="btn" data-wfed="${w.id}">${S.lang === "en" ? "Edit" : "编辑"}</button> <button class="btn ghost" data-wfdel="${w.id}">🗑</button>`}</div>`).join("") : `<div class="note">${S.lang === "en" ? "No workflows yet." : "还没有任务流。"}</div>`}
       ${wf?.delayUntil ? `<div class="hint">${S.lang === "en" ? "Waiting" : "等待中"}…</div>` : ""}`;
     body.onclick = async (e) => {
@@ -401,7 +401,18 @@
   async function workflowDialog(wf) {
     const steps = (wf?.steps || []).map((st) => ({ ...st }));
     const options = (sel) => S.lib.sounds.map((s) => `<option value="${s.id}" ${sel === s.id ? "selected" : ""}>${esc(s.title)}</option>`).join("");
-    const stepHtml = (st, i) => `<div class="q-item" data-step="${i}"><span class="hint">${i + 1}</span><select class="st-sound" style="flex:1">${options(st.soundId)}</select><span class="hint">${S.lang === "en" ? "then wait" : "然后等"}</span><input type="number" class="st-delay" min="0" step="100" value="${st.delayMs || 0}" style="width:80px;height:28px"> ms<button class="mini st-up">↑</button><button class="mini st-down">↓</button><button class="mini st-rm">✕</button></div>`;
+    const en = S.lang === "en";
+    const STEP_TYPES = [["sound", en ? "Play sound" : "播放声音"], ["random", en ? "Random" : "随机播放"], ["delay", en ? "Wait" : "等待"], ["stop_all", en ? "Stop & clear queue" : "停止并清空队列"], ["mode", en ? "Set play mode" : "切换播放模式"], ["volume", en ? "Set volume" : "调节音量"]];
+    const MODES = [["both", en ? "Both" : "双路"], ["speakers", en ? "Speakers" : "扬声器"], ["mic", en ? "Mic" : "麦克风"]];
+    const stepBody = (st) => {
+      const t = st.type || "sound";
+      if (t === "sound") return `<select class="st-sound" style="flex:1">${options(st.soundId)}</select>`;
+      if (t === "random") return `<select class="st-cat" style="flex:1"><option value="">${en ? "Whole library" : "全库随机"}</option>${S.lib.categories.map((c) => `<option value="${c.id}" ${st.categoryId === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>`;
+      if (t === "mode") return `<select class="st-mode">${MODES.map(([k, n]) => `<option value="${k}" ${st.mode === k ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+      if (t === "volume") return `<select class="st-target"><option value="speakers" ${st.target !== "mic" ? "selected" : ""}>${en ? "Speakers" : "扬声器"}</option><option value="mic" ${st.target === "mic" ? "selected" : ""}>${en ? "Mic" : "麦克风"}</option></select><input type="number" class="st-vol" min="0" max="100" step="5" value="${Math.round((st.volume ?? 1) * 100)}" style="width:64px;height:28px"> %`;
+      return `<span class="hint">${t === "delay" ? (en ? "Just wait" : "纯等待") : (en ? "Stop current playback and clear the queue" : "停止当前播放并清空队列")}</span>`;
+    };
+    const stepHtml = (st, i) => `<div class="q-item" data-step="${i}"><span class="hint">${i + 1}</span><select class="st-type" style="width:118px">${STEP_TYPES.map(([k, n]) => `<option value="${k}" ${(st.type || "sound") === k ? "selected" : ""}>${n}</option>`).join("")}</select>${stepBody(st)}<span class="hint">${en ? "then wait" : "然后等"}</span><input type="number" class="st-delay" min="0" step="100" value="${st.delayMs || 0}" style="width:80px;height:28px"> ms<button class="mini st-up">↑</button><button class="mini st-down">↓</button><button class="mini st-rm">✕</button></div>`;
     const m = modal(`<div class="modal-h">${T("任务流")}${wf ? "：" + esc(wf.name) : ""}<span class="x tb">✕</span></div><div class="modal-b">
       <div class="field"><label>${S.lang === "en" ? "Name" : "名称"}</label><div class="v"><input type="text" id="wfName" value="${esc(wf?.name || (S.lang === "en" ? "New workflow" : "新任务流"))}"></div></div>
       <div id="wfSteps">${steps.map(stepHtml).join("")}</div>
@@ -409,9 +420,10 @@
       <div class="field"><label>${S.lang === "en" ? "Repeat extra" : "额外重复次数"}</label><div class="v"><input type="number" id="wfRepeat" min="0" max="50" value="${wf?.repeat || 0}" style="width:90px"><span class="hint">${S.lang === "en" ? "0 = run once" : "0 = 只跑一遍"}</span></div></div>
       <div class="note">${S.lang === "en" ? "Example: applause (wait 2s) → cheer. Great for timing jokes or BGM sequences." : "示例：鼓掌（等 2 秒）→ 欢呼。适合连播梗、串场 BGM、定时提醒。"}</div></div>
       <div class="modal-f">${wf ? `<button class="btn danger" id="wfDel">${S.lang === "en" ? "Delete" : "删除"}</button>` : ""}<button class="btn primary" id="wfSave">${S.lang === "en" ? "Save" : "保存"}</button>${!wf ? `<button class="btn primary" id="wfSaveRun">${S.lang === "en" ? "Save & run" : "保存并运行"}</button>` : ""}</div>`, "lg");
-    const collect = () => ({ id: wf?.id, name: $("#wfName", m).value.trim() || "任务流", repeat: +$("#wfRepeat", m).value || 0, steps: $$("[data-step]", m).map((el) => ({ soundId: $(".st-sound", el).value, delayMs: +$(".st-delay", el).value || 0 })) });
-    $("#wfAdd", m).onclick = () => { $("#wfSteps", m).insertAdjacentHTML("beforeend", stepHtml({ soundId: S.lib.sounds[0]?.id, delayMs: 0 }, $$("[data-step]", m).length)); };
+    const collect = () => ({ id: wf?.id, name: $("#wfName", m).value.trim() || "任务流", repeat: +$("#wfRepeat", m).value || 0, steps: $$("[data-step]", m).map((el) => { const t = $(".st-type", el).value; const base = { type: t, delayMs: +$(".st-delay", el).value || 0 }; if (t === "sound") return { ...base, soundId: $(".st-sound", el).value }; if (t === "random") return { ...base, categoryId: $(".st-cat", el).value || undefined }; if (t === "mode") return { ...base, mode: $(".st-mode", el).value }; if (t === "volume") return { ...base, target: $(".st-target", el).value, volume: (+$(".st-vol", el).value || 0) / 100 }; return base; }) });
+    $("#wfAdd", m).onclick = () => { $("#wfSteps", m).insertAdjacentHTML("beforeend", stepHtml({ type: "sound", soundId: S.lib.sounds[0]?.id, delayMs: 0 }, $$("[data-step]", m).length)); };
     $("#wfSteps", m).onclick = (e) => { const row = e.target.closest("[data-step]"); if (!row) return; const rows = $$("[data-step]", m); const i = rows.indexOf(row); if (e.target.classList.contains("st-rm")) row.remove(); else if (e.target.classList.contains("st-up") && i > 0) $("#wfSteps", m).insertBefore(row, rows[i - 1]); else if (e.target.classList.contains("st-down") && i < rows.length - 1) $("#wfSteps", m).insertBefore(rows[i + 1], row); };
+    $("#wfSteps", m).onchange = (e) => { if (!e.target.classList.contains("st-type")) return; const row = e.target.closest("[data-step]"); const i = $$("[data-step]", m).indexOf(row); const st = collect().steps[i]; row.outerHTML = stepHtml(st, i); };
     $("#wfSave", m).onclick = async () => { try { await api("/api/workflows", "POST", collect()); toast(S.lang === "en" ? "Saved" : "已保存", "", "ok"); closeModal(); renderDrawer(); } catch (err) { toast(S.lang === "en" ? "Save failed" : "保存失败", err.message, "err"); } };
     const run = $("#wfSaveRun", m); if (run) run.onclick = async () => { try { const w = await api("/api/workflows", "POST", collect()); await api(`/api/workflows/${w.id}/run`, "POST", {}); closeModal(); renderDrawer(); } catch (err) { toast(S.lang === "en" ? "Failed" : "失败", err.message, "err"); } };
     const del = $("#wfDel", m); if (del) del.onclick = async () => { await api(`/api/workflows/${wf.id}`, "DELETE"); closeModal(); renderDrawer(); };
@@ -428,6 +440,8 @@
       <div class="bars">${st.recentDays.map((d) => `<div class="b" title="${d.day}: ${d.count}"><i style="height:${Math.round(d.count / maxDay * 100)}%"></i><span>${d.day}</span></div>`).join("")}</div>
       <div class="section">${S.lang === "en" ? "By category" : "按分类"}</div>
       ${st.byCategory.map((c) => `<div class="hbar"><span class="n" title="${esc(c.name)}">${esc(c.name)}</span><div class="bar"><i style="width:${Math.round(c.count / maxCat * 100)}%"></i></div><span class="c">${c.count}</span></div>`).join("") || `<div class="note">${S.lang === "en" ? "No data" : "暂无"}</div>`}
+      <div class="section">${S.lang === "en" ? "By trigger (recent 500 plays)" : "按触发方式（最近 500 次播放）"}</div>
+      ${(st.byTrigger || []).length ? st.byTrigger.map((t) => `<div class="hbar"><span class="n">${esc(S.lang === "en" ? ({ ui: "UI", hotkey: "Hotkey", remote: "Remote", workflow: "Workflow", preview: "Preview" }[t.key] || t.key) : t.name)}</span><div class="bar"><i style="width:${Math.round(t.count / Math.max(1, st.byTrigger[0].count) * 100)}%"></i></div><span class="c">${t.count}</span></div>`).join("") : `<div class="note">${S.lang === "en" ? "No data yet" : "暂无（更新后开始记录）"}</div>`}
       <div class="section">${S.lang === "en" ? "Most played" : "最常播放"}</div>
       ${st.top.filter((x) => x.count).map((x, i) => `<div class="hbar"><span class="n">${i + 1}. ${esc(x.title)}</span><div class="bar"><i style="width:${Math.round(x.count / Math.max(1, st.top[0]?.count || 1) * 100)}%"></i></div><span class="c">${x.count}</span></div>`).join("")}
       <div class="section">${S.lang === "en" ? "Never played (cleanup candidates)" : "从未播放（清理候选）"}</div>
@@ -606,7 +620,7 @@
     if (mediaNeedsVideo(s)) { toast("视频文件请先播放一次", "会自动提取音轨后再编辑"); return; }
     const m = modal(`<div class="modal-h">编辑：${esc(s.title)}<span class="x tb">✕</span></div><div class="modal-b"><div class="editor">
       <div class="wave" id="wave"><canvas id="waveCv"></canvas><div class="sel" id="waveSel" style="display:none"></div></div>
-      <div class="editor-tools"><button class="btn" id="edPlay">▶ 试听</button><button class="btn" id="edPlaySel">▶ 试听选区</button><button class="btn" id="edCrop">裁切保留选区</button><button class="btn" id="edCut">删除选区</button><button class="btn" id="edFadeIn">淡入 0.5s</button><button class="btn" id="edFadeOut">淡出 0.5s</button><button class="btn" id="edNorm">响度归一化</button><button class="btn" id="edUndo">撤销</button></div>
+      <div class="editor-tools"><button class="btn" id="edPlay">▶ 试听</button><button class="btn" id="edPlaySel">▶ 试听选区</button><button class="btn" id="edCrop">裁切保留选区</button><button class="btn" id="edCut">删除选区</button><button class="btn" id="edFadeIn">淡入 0.5s</button><button class="btn" id="edFadeOut">淡出 0.5s</button><button class="btn" id="edNorm">响度归一化</button><button class="btn" id="edSpeed">变速</button><button class="btn" id="edPitch">变调</button><button class="btn" id="edTrimSil">裁首尾静音</button><button class="btn" id="edRmSil">去中间静音</button><button class="btn" id="edOverlay">叠加音频…</button><button class="btn" id="edUndo">撤销</button></div>
       <div class="ed-sel"><span class="hint">选区精度</span><input type="text" id="edStart" placeholder="开始 mm:ss.mmm"><button class="btn" data-nudge="-10">-10ms</button><button class="btn" data-nudge="10">+10ms</button><span>→</span><input type="text" id="edEnd" placeholder="结束 mm:ss.mmm"><button class="btn" data-nudgeend="-10">-10ms</button><button class="btn" data-nudgeend="10">+10ms</button><button class="btn" id="edZoom">🔍 放大选区</button></div>
       <div class="editor-info"><span id="edInfo"></span></div></div></div>
       <div class="modal-f"><select id="edFmt"><option value="wav">WAV</option><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="flac">FLAC</option></select><button class="btn" id="edSlice" title="把选区另存为新声音并加入库">✂ 选区另存为新声音</button><button class="btn" id="edSaveAs">另存为…</button><button class="btn primary" id="edSave">保存（覆盖源文件）</button></div>`, "lg");
@@ -655,6 +669,12 @@
     $("#edFadeIn", m).onclick = () => apply("fade_in", { ms: 500 });
     $("#edFadeOut", m).onclick = () => apply("fade_out", { ms: 500 });
     $("#edNorm", m).onclick = () => apply("normalize", { lufs: -23 });
+    const askNum = (msg, def) => { const v = prompt(msg, def); if (v === null) return null; const n = parseFloat(v); return isNaN(n) ? null : n; };
+    $("#edSpeed", m).onclick = () => { const r = askNum(S.lang === "en" ? "Speed 0.5–2.0 (pitch preserved)" : "速度倍率 0.5–2.0（保持音高）", "1.25"); if (r) apply("speed", { rate: r }); };
+    $("#edPitch", m).onclick = () => { const n = askNum(S.lang === "en" ? "Semitones -12…+12 (duration preserved)" : "升降半音 -12…+12（时长不变）", "2"); if (n) apply("pitch", { semitones: n }); };
+    $("#edTrimSil", m).onclick = () => apply("trim_silence", { threshold_db: -45, pad_ms: 30 });
+    $("#edRmSil", m).onclick = () => { const v = askNum(S.lang === "en" ? "Remove silences longer than (ms)" : "去除长于此的静音（毫秒）", "400"); if (v) apply("remove_silence", { threshold_db: -40, min_ms: v, pad_ms: 60 }); };
+    $("#edOverlay", m).onclick = async () => { try { const files = await pickFiles(); if (!files?.length) return; const off = askNum(S.lang === "en" ? "Start overlay at (seconds)" : "叠加起始位置（秒）", "0") ?? 0; await apply("overlay", { path: files[0], offset: off, gain_db: 0 }); } catch (e) { toast(S.lang === "en" ? "Overlay failed" : "叠加失败", e.message, "err"); } };
     $("#edSlice", m).onclick = async () => { if (!sel) { toast(S.lang === "en" ? "Select a region first" : "请先在波形上拖出选区"); return; } try { const name = prompt(S.lang === "en" ? "Name for the new sound" : "新声音名称", `${s.title}-切片`); if (name === null) return; const r = await api("/api/editor/slice", "POST", { path: s.path, start: sel[0], end: sel[1], title: name, format: $("#edFmt", m).value, categoryId: s.categoryId }); toast(S.lang === "en" ? "Saved as new sound" : "已另存为新声音", `${name} · ${fmt(r.durationMs)}`, "ok"); } catch (e) { toast(S.lang === "en" ? "Slice failed" : "切片失败", e.message, "err"); } };
     $("#edUndo", m).onclick = async () => { if (!history.length) return; path = history.pop(); await load(); };
     $("#edPlay", m).onclick = () => { const a = new Audio("/api/editor/file?path=" + encodeURIComponent(path)); a.play(); };
@@ -692,7 +712,7 @@
     const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["about", T("关于")]];
     const m = modal(`<div class="modal-h">设置<span class="x tb">✕</span></div><div class="tabs">${tabs.map(([k, n]) => `<div class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}</div>`).join("")}</div><div class="modal-b" id="setBody"></div><div class="modal-f"><button class="btn primary" id="setSave">保存并关闭</button></div>`, "lg");
     const body = $("#setBody", m);
-    const specialNames = { stop: "停止", play_pause: "暂停/继续", prev: "上一首", next: "下一首", random: "分类内随机", random_all: "全库随机", prev_category: "上一个分类", next_category: "下一个分类", start_recording: "开始录音", stop_recording: "停止录音", jump_back: "后退 N 秒", jump_forward: "前进 N 秒", volume_down: "音量 -", volume_up: "音量 +", mute: "静音", mode_default: "模式：双路", mode_speakers: "模式：扬声器", mode_mic: "模式：麦克风", mode_next: "切换模式", toggle_autokeys: "开关 Auto Keys", toggle_hotkeys: "开关热键", repeat: "单曲循环", continue: "连播" };
+    const specialNames = { stop: "停止", play_pause: "暂停/继续", prev: "上一首", next: "下一首", random: "分类内随机", random_all: "全库随机", prev_category: "上一个分类", next_category: "下一个分类", start_recording: "开始录音", stop_recording: "停止录音", jump_back: "后退 N 秒", jump_forward: "前进 N 秒", volume_down: "音量 -", volume_up: "音量 +", mute: "静音", mode_default: "模式：双路", mode_speakers: "模式：扬声器", mode_mic: "模式：麦克风", mode_next: "切换模式", toggle_autokeys: "开关 Auto Keys", toggle_hotkeys: "开关热键", repeat: "单曲循环", continue: "连播", stop_all: "全部停止（含队列/任务流）", overlay: "显示/隐藏悬浮窗", queue_selected: "选中声音加入队列", mic_mute: "静音麦克风输出" };
     const sh = st.special_hotkeys || {};
     const render = () => {
       const t = body.dataset.tab || tab;
@@ -763,12 +783,12 @@
           <div class="field"><label>端口</label><div class="v"><input type="number" id="s_port" value="${st.remote.port || 17890}"><span class="hint">0 = 自动；修改后重启生效</span></div></div>
           <div class="field"><label>开机自启</label><div class="v"><div class="switch ${st.autostart ? "on" : ""}" data-k="autostart"></div></div></div>
           <div class="field"><label>静默启动（关窗口驻留托盘）</label><div class="v"><div class="switch ${st.silent_start ? "on" : ""}" data-k="silent_start"></div></div></div>
-          <div class="field"><label>检查更新</label><div class="v"><div class="switch ${st.updates.check ? "on" : ""}" data-k="updates.check"></div></div></div>
+          <div class="field"><label>检查更新</label><div class="v"><div class="switch ${st.updates.check ? "on" : ""}" data-k="updates.check"></div><button class="btn" id="s_updnow">${S.lang === "en" ? "Check now" : "立即检查"}</button><span class="upd-note" id="s_updnote"></span></div></div>
           <div class="field"><label></label><div class="v"><button class="btn" id="s_connect">打开连接中心（二维码）</button></div></div>
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="section">SoundDeck ${"1.1.0"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="section">SoundDeck ${"1.2.0"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
@@ -776,6 +796,7 @@
     body.dataset.tab = tab; render();
     $$(".tab", m).forEach((el) => el.onclick = () => { $$(".tab", m).forEach((x) => x.classList.remove("on")); el.classList.add("on"); body.dataset.tab = el.dataset.tab; render(); });
     $("#s_refresh", m).onclick = () => settingsDialog("devices");
+    $("#s_updnow", m).onclick = async () => { const b = $("#s_updnow", m); b.disabled = true; try { const r = await api("/api/update/check?force=1"); $("#s_updnote", m).textContent = updateNote(r); if (r.update) offerUpdate(r); } catch (e) { $("#s_updnote", m).textContent = T("检查失败"); } b.disabled = false; };
     $("#s_measure", m).onclick = async () => { try { const r = await api("/api/voice/measure", "POST", { seconds: 5 }); $("#s_voice", m).textContent = r.lufs; toast("语音响度", `${r.lufs} LUFS（${r.device}）`, "ok"); } catch (e) { toast("测量失败", e.message, "err"); } };
     $("#s_vas_pick", m).onclick = async () => { const f = await pickFiles(); if (f && f[0]) $("#s_vas", m).value = f[0]; };
     $("#s_testspk", m).onclick = () => api("/api/sounds/" + (S.lib.sounds[0]?.id || "") + "/play", "POST", { mode: "speakers" }).catch(() => {});
@@ -939,6 +960,7 @@
     await loadLibrary();
     connect();
     applyColumns(); renderTagBar();
+    setTimeout(checkUpdateOnce, 2500); // 更新检查放后台，不拖慢首屏
     // 首次使用向导
     if (S.lib.settings.ui && !S.lib.settings.ui.wizard_done && !location.hash) setTimeout(wizard, 400);
     // 调试/深链：#settings=hotkeys、#connect、#record、#tts
@@ -957,5 +979,24 @@
     else if (h === "columns") setTimeout(columnDialog, 200);
     else if (h === "tags") setTimeout(() => tagDialog(S.lib.sounds[0]), 200);
   }
+  // ---------- 更新检查 ----------
+  function updateNote(r) {
+    if (r.status !== "ok") return S.lang === "en" ? "Unable to reach GitHub" : "暂时无法访问 GitHub";
+    return r.update ? (S.lang === "en" ? `New version ${r.latest} available` : `发现新版本 v${r.latest}`) : (S.lang === "en" ? `Up to date (v${r.current})` : `已是最新（v${r.current}）`);
+  }
+  function offerUpdate(r) {
+    const el = document.createElement("div");
+    el.className = "toast upd";
+    el.innerHTML = `<div class="tt">${esc(S.lang === "en" ? `SoundDeck ${r.latest} is available` : `发现新版本 v${r.latest}`)}</div><div class="td">${esc(S.lang === "en" ? "Click to open the download page" : "点击前往下载页面")}</div>`;
+    el.style.cursor = "pointer";
+    el.onclick = () => { if (window.pywebview?.api?.open_url) window.pywebview.api.open_url(r.url); else window.open(r.url, "_blank"); el.remove(); };
+    $("#toasts").appendChild(el);
+    setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; setTimeout(() => el.remove(), 300); }, 15000);
+  }
+  async function checkUpdateOnce() {
+    if (!S.lib.settings.updates?.check) return;
+    try { const r = await api("/api/update/check"); if (r.update) offerUpdate(r); } catch (e) { /* 静默 */ }
+  }
+
   init();
 })();

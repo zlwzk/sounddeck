@@ -25,6 +25,14 @@ from .library import Library, fmt_duration, hotkey_label
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 PIPE_NAME = "sounddeck_remote_control"
+RELEASE_URL = "https://github.com/zlwzk/sounddeck/releases/latest"
+
+
+def _ver_tuple(v: str) -> tuple:
+    out = []
+    for part in re.split(r"[.\-+]", v or ""):
+        out.append(int(part) if part.isdigit() else 0)
+    return tuple(out)
 
 
 def get_lan_addresses() -> list[tuple[str, str]]:
@@ -52,6 +60,7 @@ class App:
     """组合：库 + 引擎 + 热键 + 服务。"""
 
     def __init__(self, data_dir: Path, host: str = "127.0.0.1") -> None:
+        self._update_cache: Optional[tuple[float, dict]] = None
         self.lib = Library(data_dir)
         self.engine = Engine(self.lib)
         self.host = host
@@ -210,6 +219,8 @@ class App:
         elif action == "mute":
             s["speaker_volume"] = 0.0 if s.get("speaker_volume", 1) > 0 else 1.0
             e.apply_volumes()
+        elif action == "mic_mute":
+            e.set_user_mic_muted(not e.mic_muted)
         elif action == "mode_default":
             s["play_mode"] = "both"
         elif action == "mode_speakers":
@@ -804,6 +815,8 @@ class App:
             path = body.get("path", "")
             if not self._allowed_path(path):
                 raise HTTPException(403)
+            if body.get("op") == "overlay" and not self._allowed_path(str((body.get("args") or {}).get("path", ""))):
+                raise HTTPException(403, "叠加的文件不在允许的目录内")
             try:
                 return await asyncio.to_thread(self.engine.edit, path, body.get("op"), body.get("args") or {}, body.get("out_path"))
             except Exception as exc:
@@ -898,8 +911,31 @@ class App:
             return {"addresses": addrs, "urls": urls, "token": token, "port": self.port, "qr": urls[0] if urls else ""}
 
         @api.get("/api/update/check")
-        async def update_check():
-            return {"latest": __version__, "current": __version__, "update": False}
+        async def update_check(request: Request, force: int = 0):
+            return await asyncio.to_thread(self._check_update, bool(force))
+
+    def _check_update(self, force: bool = False) -> dict:
+        """比对 GitHub 最新 Release；结果缓存 6 小时，网络失败静默返回 unknown。"""
+        now = time.time()
+        if not force and self._update_cache and now - self._update_cache[0] < 6 * 3600:
+            return self._update_cache[1]
+        res = {"latest": __version__, "current": __version__, "update": False, "url": RELEASE_URL, "status": "unknown"}
+        try:
+            import urllib.request
+
+            req = urllib.request.Request(
+                "https://api.github.com/repos/zlwzk/sounddeck/releases/latest",
+                headers={"User-Agent": f"SoundDeck/{__version__}", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=6) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            latest = (data.get("tag_name") or "").lstrip("v")
+            res.update(latest=latest or __version__, url=data.get("html_url") or RELEASE_URL, status="ok")
+            res["update"] = _ver_tuple(latest) > _ver_tuple(__version__) if latest else False
+        except Exception as exc:  # 无网络 / 被墙 / 超时：不打扰用户
+            res["error"] = str(exc)[:200]
+        self._update_cache = (now, res)
+        return res
 
     def _allowed_path(self, p: str) -> bool:
         return Path(p).is_file() and Path(p).suffix.lower() in {".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wma"}
@@ -1109,4 +1145,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"

@@ -123,6 +123,15 @@ def encode_pcm(wav_path: str, fmt: str, out_path: str) -> str:
     return out_path
 
 
+def run_filter(wav_path: str, flt: str, out_path: Optional[str] = None) -> str:
+    """对 WAV 施加 ffmpeg 音频滤镜（原地覆盖或写到 out_path）。"""
+    out = out_path or wav_path + ".out.wav"
+    _run(["-y", "-i", wav_path, "-af", flt, "-c:a", "pcm_s24le", out], timeout=600)
+    if out_path is None:
+        os.replace(out, wav_path)
+    return out_path or wav_path
+
+
 def save_wav(path: str, pcm, sample_rate: int, channels: int) -> str:
     """float32 交错 PCM → 16-bit WAV。"""
     import numpy as np

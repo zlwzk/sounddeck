@@ -30,6 +30,88 @@ from .loudness import gain_for, measure_lufs, peak_dbfs
 MIC_HINTS = ("cable input", "cable in", "vb-audio", "voicemod", "voicemeeter", "virtual mic", "steam streaming microphone", "nvidia", "sonar")
 
 
+# ---------- 编辑器纯函数（numpy） ----------
+def _frame_rms_db(arr, sr: int, ch: int, win_ms: float = 20.0) -> "np.ndarray":
+    import numpy as np
+
+    n = max(1, int(sr * win_ms / 1000)) * ch
+    frames = len(arr) // n
+    if frames == 0:
+        return np.zeros(0, dtype=np.float32)
+    rms = np.sqrt(np.mean(arr[: frames * n].reshape(frames, n).astype(np.float64) ** 2, axis=1))
+    return (20 * np.log10(np.maximum(rms, 1e-9))).astype(np.float32)
+
+
+def _remove_silence(arr, sr: int, ch: int, threshold_db: float, min_ms: float, pad_ms: float, edges_only: bool):
+    """去掉静音：edges_only 只裁首尾；否则去掉中间 ≥ min_ms 的静音段，每段保留 pad_ms 过渡。"""
+    import numpy as np
+
+    if len(arr) == 0:
+        return arr
+    db = _frame_rms_db(arr, sr, ch)
+    frame = max(1, int(sr * 0.02)) * ch
+    pad = int(sr * pad_ms / 1000) * ch
+    loud = np.where(db > threshold_db)[0]
+    if len(loud) == 0:
+        return arr[:0]
+    a, b = loud[0] * frame, min(len(arr), (loud[-1] + 1) * frame)
+    a, b = max(0, a - pad), min(len(arr), b + pad)
+    arr = arr[a:b]
+    if edges_only:
+        return arr
+    silent = db[a // frame: (b + frame - 1) // frame] <= threshold_db
+    out, i, min_frames = [], 0, max(1, int(min_ms / 20))
+    # 以帧为单位扫描：静音段长度 ≥ min_frames 时只保留首尾 pad 帧
+    keep = np.ones(len(silent), dtype=bool)
+    n = len(silent)
+    while i < n:
+        if silent[i]:
+            j = i
+            while j < n and silent[j]:
+                j += 1
+            if j - i >= min_frames:
+                keep[i + pad // frame: j - pad // frame] = False
+            i = j
+        else:
+            i += 1
+    idx = np.repeat(keep, frame)
+    idx = np.concatenate([idx, np.ones(len(arr) - len(idx), dtype=bool)])
+    return arr[idx]
+
+
+def _to_channels(arr, ch_from: int, ch_to: int):
+    import numpy as np
+
+    if ch_from == ch_to or ch_from < 1 or ch_to < 1:
+        return arr
+    a = arr[: len(arr) - len(arr) % ch_from].reshape(-1, ch_from)
+    if ch_to == 1:
+        return a.mean(axis=1).astype(np.float32)
+    if ch_from == 1:
+        return np.repeat(a, ch_to, axis=1).reshape(-1).astype(np.float32)
+    out = np.zeros((len(a), ch_to), dtype=np.float32)
+    for c in range(ch_to):
+        out[:, c] = a[:, c % ch_from]
+    return out.reshape(-1)
+
+
+def _resample_to(arr, sr_from: int, sr_to: int, ch: int):
+    """线性插值重采样（按声道逐帧）。"""
+    import numpy as np
+
+    if sr_from == sr_to or len(arr) == 0:
+        return arr
+    ch = max(1, ch)
+    a = arr[: len(arr) - len(arr) % ch].reshape(-1, ch)
+    n_out = int(len(a) * sr_to / sr_from)
+    x_old = np.linspace(0, 1, len(a), endpoint=False)
+    x_new = np.linspace(0, 1, n_out, endpoint=False)
+    out = np.empty((n_out, ch), dtype=np.float32)
+    for c in range(ch):
+        out[:, c] = np.interp(x_new, x_old, a[:, c])
+    return out.reshape(-1)
+
+
 class Engine:
     def __init__(self, lib: Library) -> None:
         self.lib = lib
@@ -257,6 +339,8 @@ class Engine:
         mode = mode or sound.get("playMode") or self.lib.settings.get("play_mode", "both")
         if mode == "mic" and not any(k.startswith("mic") for k in self.outputs):
             mode = "speakers"
+        if mode != "speakers":
+            self._maybe_voice_cue(by)
         path = self._playable_path(sound)
         if path is None:
             self.emit("preparing", {"soundId": sound["id"], "title": sound["title"]})
@@ -315,12 +399,24 @@ class Engine:
                 o.fed_bytes = 0
             sound["missing"] = False
             self.lib.bump_play(sound["id"])
-            self.lib.add_history(sound["id"])
-            self._vas_pending = False
+            self.lib.add_history(sound["id"], by)
         self.emit("sound_started", {"sound": sound, "mode": mode, "by": by, "durationMs": self.duration_ms()})
         self.emit("state", self.state())
         if self.autokeys and mode != "speakers":
             self.autokeys.on_play_started(by == "hotkey" or by == "remote", mode)
+
+    def _maybe_voice_cue(self, by: str) -> None:
+        """Auto Keys 生效（即将替用户按下 PTT）且开启了「语音激活提示音」时，先向麦克风播放提示音。"""
+        vas = self.lib.settings.get("voice_activation_sound", {})
+        if not vas.get("enabled") or not vas.get("path") or not self.autokeys:
+            return
+        try:
+            by_hotkey = by in ("hotkey", "remote")
+            rules = [r for r in self.autokeys._rules() if self.autokeys._rule_applies(r, by_hotkey)]
+            if rules:
+                self.play_voice_activation()
+        except Exception:
+            pass
 
     def play_voice_activation(self) -> None:
         vas = self.lib.settings.get("voice_activation_sound", {})
@@ -581,15 +677,35 @@ class Engine:
                         return
                     self.workflow = {"id": wf["id"], "name": wf.get("name", ""), "step": i, "total": len(steps)}
                     self.emit("workflow", {"running": True, **self.workflow})
-                    s = self.lib.sound(st.get("soundId"))
-                    if s:
-                        self.play_sound(s, st.get("mode") or None, "workflow")
+                    typ = st.get("type") or "sound"
+                    if typ == "delay":
+                        pass
+                    elif typ == "stop_all":
+                        self.queue.clear()
+                        self.stop_internal(fade=False)  # 不结束任务流本身
+                        self.emit("state", self.state())
+                    elif typ == "mode":
+                        self.lib.settings["play_mode"] = st.get("mode") or "both"
+                        self.emit("state", self.state())
+                    elif typ == "volume":
+                        vol = max(0.0, min(1.0, float(st.get("volume", 1.0))))
+                        if st.get("target") == "mic":
+                            self.set_mic_volume(vol)
+                        else:
+                            self.set_speaker_volume(vol)
+                    else:
+                        if typ == "random":
+                            self.play_random(st.get("categoryId") or None, st.get("mode") or None)
+                        else:
+                            s = self.lib.sound(st.get("soundId"))
+                            if s:
+                                self.play_sound(s, st.get("mode") or None, "workflow")
                         # 等待播完（最多 10 分钟）
                         t0 = time.time()
                         while time.time() - t0 < 600:
                             if token != self._wf_token:
                                 return
-                            if self.current is None or self.current.get("id") != s["id"] or self.status == "stopped":
+                            if self.current is None or self.status == "stopped":
                                 break
                             time.sleep(0.05)
                     delay = float(st.get("delayMs") or 0) / 1000.0
@@ -874,6 +990,28 @@ class Engine:
         return {"path": str(final), "sound": entry, "durationMs": info.get("duration", 0) * 1000}
 
     # ---------- 编辑器 ----------
+    def _ffmpeg_filter(self, arr, sr: int, ch: int, flt: str) -> tuple:
+        """经 ffmpeg 滤镜处理（变速保音高 / 变调保时长），返回 (新数组, 采样率)。"""
+        import tempfile
+        import uuid
+
+        tmp = Path(tempfile.gettempdir()) / f"sd-filter-{uuid.uuid4().hex[:8]}.wav"
+        media.save_wav(str(tmp), arr, sr, ch)
+        try:
+            media.run_filter(str(tmp), flt)
+            pcm, sr2, ch2 = self.bass.decode_all(str(tmp))
+            import numpy as np
+
+            out = np.frombuffer(pcm, dtype=np.float32).copy()
+            if ch2 != ch:
+                out = _to_channels(out, ch2, ch)
+            return out, sr2
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
     def edit(self, path: str, op: str, args: dict, out_path: Optional[str] = None) -> dict:
         import numpy as np
 
@@ -907,6 +1045,28 @@ class Engine:
             arr = arr * 10 ** (float(args.get("db", 0)) / 20.0)
         elif op == "reverse":
             arr = arr[::-1].copy()
+        elif op == "speed":
+            arr, sr = self._ffmpeg_filter(arr, sr, ch, f"atempo={max(0.5, min(2.0, float(args.get('rate', 1.0)))):.4f}")
+        elif op == "pitch":
+            semi = max(-12.0, min(12.0, float(args.get("semitones", 0))))
+            ratio = 2 ** (semi / 12)
+            arr, sr = self._ffmpeg_filter(arr, sr, ch, f"asetrate={int(sr * ratio)},aresample={sr},atempo={1 / ratio:.6f}")
+        elif op == "remove_silence":
+            arr = _remove_silence(arr, sr, ch, float(args.get("threshold_db", -40)), float(args.get("min_ms", 300)), float(args.get("pad_ms", 60)), edges_only=False)
+        elif op == "trim_silence":
+            arr = _remove_silence(arr, sr, ch, float(args.get("threshold_db", -45)), 0, float(args.get("pad_ms", 30)), edges_only=True)
+        elif op == "overlay":
+            other = self.bass.decode_all(str(args.get("path") or ""))
+            oarr = np.frombuffer(other[0], dtype=np.float32).copy()
+            oarr = _resample_to(oarr, other[1], sr, ch) if other[1] != sr else oarr
+            oarr = _to_channels(oarr, other[2], ch)
+            oarr = oarr * 10 ** (float(args.get("gain_db", 0)) / 20.0)
+            start = max(0, int(float(args.get("offset", 0)) * sr)) * ch
+            need = start + len(oarr)
+            if need > len(arr):
+                arr = np.concatenate([arr, np.zeros(need - len(arr), dtype=np.float32)])
+            arr[start:need] += oarr
+            arr = np.clip(arr, -1.0, 1.0)
         else:
             raise ValueError(f"未知操作: {op}")
         out = out_path or path
