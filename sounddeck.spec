@@ -11,6 +11,7 @@ datas = [
     ("assets", "assets"),
 ]
 datas += collect_data_files("qrcode")
+datas += collect_data_files("pypinyin")
 _datas, _bins, _hidden = collect_all("imageio_ffmpeg")
 datas += _datas
 binaries = _bins
@@ -44,6 +45,7 @@ hiddenimports = [
     "mouse",
     "numpy",
     "mutagen",
+    "pypinyin",
     "qrcode",
 ] + _hidden + collect_submodules("sounddeck")
 

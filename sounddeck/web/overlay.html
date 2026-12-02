@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SoundDeck 悬浮窗</title>
+<style>
+  :root{--bg:rgba(18,20,28,.86);--fg:#e8eaf2;--muted:#9aa3b5;--acc:#4f8cff;--lvl:#4f8cff}
+  body.light{--bg:rgba(255,255,255,.9);--fg:#1b1e27;--muted:#6b7280;--acc:#2f6fed}
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:12px/1.3 "Segoe UI",system-ui,"Microsoft YaHei",sans-serif;color:var(--fg);user-select:none}
+  .card{position:absolute;inset:0;background:var(--bg);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  .top{display:flex;align-items:center;gap:8px;cursor:grab}
+  .disc{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#7fb0ff,#2f6fed 60%,#153a8a);display:grid;place-items:center;flex:none;position:relative}
+  .disc::after{content:"";width:8px;height:8px;border-radius:50%;background:#0b1226}
+  .disc.playing{animation:spin 3s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .meta{min-width:0;flex:1}
+  .title{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sub{color:var(--muted);font-size:11px;display:flex;gap:8px}
+  .btns{display:flex;gap:4px}
+  .btns button{width:26px;height:26px;border:0;border-radius:8px;background:rgba(255,255,255,.08);color:var(--fg);cursor:pointer;font-size:12px;display:grid;place-items:center}
+  .btns button:hover{background:rgba(255,255,255,.16)}
+  .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .1s linear}
+  .lvl{display:flex;align-items:flex-end;gap:2px;height:18px}
+  .lvl i{width:3px;height:3px;background:var(--lvl);border-radius:1px;transition:height .06s}
+  .idle .title{color:var(--muted)}
+  .mode{padding:1px 6px;border-radius:6px;background:rgba(79,140,255,.18);color:var(--acc);font-size:10px}
+</style>
+</head>
+<body>
+<div class="card idle" id="card">
+  <div class="top pywebview-drag-region">
+    <div class="disc" id="disc"></div>
+    <div class="meta">
+      <div class="title" id="title">未在播放</div>
+      <div class="sub"><span id="time">0:00 / 0:00</span><span class="mode" id="mode">扬声器</span></div>
+    </div>
+    <div class="btns">
+      <button id="bPause" title="暂停 / 继续">⏯</button>
+      <button id="bStop" title="停止">⏹</button>
+      <button id="bHide" title="隐藏悬浮窗">✕</button>
+    </div>
+  </div>
+  <div class="lvl" id="lvl"></div>
+  <div class="bar"><i id="prog"></i></div>
+</div>
+<script>
+const q=s=>document.getElementById(s);
+const fmt=ms=>{ms=Math.max(0,ms||0);const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
+let ws,state=null,hideTimer=null;
+function bars(){const n=22;if(q('lvl').children.length!==n){q('lvl').innerHTML=Array.from({length:n},()=>'<i></i>').join('')}}
+function render(s){
+  state=s;bars();
+  const playing=s.status==='playing',cur=s.sound;
+  q('card').classList.toggle('idle',!cur);
+  q('disc').classList.toggle('playing',playing);
+  q('title').textContent=cur?cur.title:'未在播放';
+  q('time').textContent=fmt(s.positionMs)+' / '+fmt(s.durationMs);
+  q('mode').textContent=(s.mode==='mic'?'麦克风':s.mode==='speakers'?'扬声器':'双路')+(s.workflow?' · 任务流 '+(s.workflow.step+1)+'/'+s.workflow.total:'')+(s.queue&&s.queue.length?' · 队列 '+s.queue.length:'');
+  q('bPause').textContent=playing?'⏸':'▶';
+  q('prog').style.width=(s.durationMs?Math.min(100,s.positionMs/s.durationMs*100):0)+'%';
+  const lvl=s.level||0;
+  [...q('lvl').children].forEach((el,i)=>{const t=(i+1)/22;el.style.height=Math.max(2,(lvl>t?6+Math.random()*12:2))+'px'});
+}
+function connect(){
+  const p=new URLSearchParams(location.search);const token=p.get('token')||'';
+  const proto=location.protocol==='https:'?'wss':'ws';
+  ws=new WebSocket(proto+'://'+location.host+'/ws?token='+token);
+  ws.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==='state')render(m.data);if(m.type==='theme')document.body.classList.toggle('light',m.data.theme==='light')}catch(_){}};
+  ws.onopen=()=>fetch('/api/state').then(r=>r.json()).then(render).catch(()=>{});
+  ws.onclose=()=>setTimeout(connect,1000);
+}
+function act(name,body){return fetch('/api/player/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).catch(()=>{})}
+q('bPause').onclick=()=>{ if(state&&state.status==='playing')act('pause'); else act('resume'); };
+q('bStop').onclick=()=>act('stop_all');
+q('bHide').onclick=()=>{ if(window.pywebview&&window.pywebview.api&&window.pywebview.api.hide_overlay) window.pywebview.api.hide_overlay(); };
+connect();
+</script>
+</body>
+</html>

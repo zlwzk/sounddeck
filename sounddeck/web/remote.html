@@ -2,114 +2,379 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="theme-color" content="#0f1117" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
 <title>SoundDeck 遥控</title>
 <link rel="manifest" href="/manifest.json" />
 <style>
-  :root { --bg:#0f1117; --bg2:#181c27; --fg:#e9ecf3; --fg2:#98a1b3; --accent:#4f8cff; --mic:#e5484d; --line:#262c3b; }
+  :root { --bg:#0f1117; --bg2:#181c27; --bg3:#222a3c; --fg:#e9ecf3; --fg2:#98a1b3; --accent:#4f8cff; --mic:#e5484d; --line:#262c3b; --ok:#30c48d;
+          --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+  html[data-theme="light"] { --bg:#f5f6fa; --bg2:#ffffff; --bg3:#e9edf5; --fg:#1b1f2a; --fg2:#6b7284; --line:#dfe3ec; }
+  html[data-theme="sakura"] { --bg:#1c1418; --bg2:#2a1c24; --bg3:#3a2630; --fg:#fbe9ef; --fg2:#b99aa6; --accent:#f27ba9; --mic:#e5484d; --line:#3b2a33; }
+  html[data-theme="cyber"] { --bg:#0a0f14; --bg2:#0f1a22; --bg3:#15242f; --fg:#d9f7ff; --fg2:#6fa3b3; --accent:#19e3ff; --mic:#ff3b6b; --line:#1d3340; }
+  html[data-theme="ocean"] { --bg:#0b1620; --bg2:#122230; --bg3:#1a3142; --fg:#e6f3fb; --fg2:#8fb0c4; --accent:#2fb6e6; --mic:#e5484d; --line:#1f3a4d; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; background:var(--bg); color:var(--fg); font-size:15px; overscroll-behavior:none; }
-  header { display:flex; align-items:center; gap:10px; padding:12px 14px; background:var(--bg2); position:sticky; top:0; z-index:5; border-bottom:1px solid var(--line); }
-  header .t { font-weight:700; }
-  header .st { margin-left:auto; color:var(--fg2); font-size:12px; text-align:right; }
-  .now { padding:8px 14px; color:var(--fg2); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .now b { color:var(--fg); }
-  .seek { height:6px; background:#232a3a; margin:0 14px 10px; border-radius:3px; position:relative; }
-  .seek i { position:absolute; left:0; top:0; bottom:0; background:var(--mic); border-radius:3px; }
-  .row { display:flex; gap:8px; padding:6px 14px; }
-  .btn { flex:1; height:56px; border-radius:14px; border:1px solid var(--line); background:var(--bg2); color:var(--fg); font-size:22px; font-weight:700; }
-  .btn:active { transform:scale(.97); background:#222a3c; }
+  html, body { height:100%; }
+  body { margin:0; font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif; background:var(--bg); color:var(--fg); font-size:15px; overscroll-behavior:none;
+         display:flex; flex-direction:column; -webkit-user-select:none; user-select:none; }
+  header { display:flex; align-items:center; gap:10px; padding:calc(10px + var(--sat)) 14px 10px; background:var(--bg2); border-bottom:1px solid var(--line); }
+  header .t { font-weight:700; letter-spacing:.3px; }
+  header .st { margin-left:auto; color:var(--fg2); font-size:12px; white-space:nowrap; }
+  header .st.on { color:var(--ok); }
+  /* 播放卡 */
+  .pc { background:var(--bg2); padding:8px 14px 12px; border-bottom:1px solid var(--line); }
+  .now { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:22px; }
+  .now small { color:var(--fg2); font-weight:400; margin-left:6px; font-size:12px; }
+  .seek { height:22px; display:flex; align-items:center; touch-action:none; }
+  .seek .bar { position:relative; flex:1; height:6px; border-radius:3px; background:var(--bg3); }
+  .seek .bar i { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:3px; background:var(--accent); }
+  .seek .bar b { position:absolute; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.4); opacity:0; }
+  .seek.act .bar b { opacity:1; }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  .btn { flex:1; height:50px; border-radius:14px; border:1px solid var(--line); background:var(--bg3); color:var(--fg); font-size:20px; font-weight:700; position:relative; transition:transform .08s; }
+  .btn:active { transform:scale(.95); }
   .btn.on { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .btn.rec { background:var(--mic); border-color:var(--mic); color:#fff; }
-  .tabs { display:flex; gap:6px; overflow-x:auto; padding:10px 14px 4px; scrollbar-width:none; }
-  .tabs::-webkit-scrollbar { display:none; }
-  .tab { padding:8px 14px; border-radius:20px; background:var(--bg2); border:1px solid var(--line); white-space:nowrap; color:var(--fg2); font-size:13px; }
-  .tab.on { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; padding:10px 14px 90px; }
-  .tile { min-height:70px; padding:10px; border-radius:14px; background:var(--bg2); border:1px solid var(--line); display:flex; flex-direction:column; justify-content:center; text-align:center; font-weight:600; word-break:break-all; font-size:14px; line-height:1.3; }
-  .tile:active { background:#222a3c; transform:scale(.98); }
-  .tile small { color:var(--fg2); font-weight:400; font-size:11px; margin-top:4px; }
-  .vol { display:flex; align-items:center; gap:10px; padding:6px 14px; color:var(--fg2); }
+  .btn.rec.on { background:var(--mic); border-color:var(--mic); }
+  .btn.sm { height:40px; font-size:13px; font-weight:600; }
+  .btn .q { position:absolute; top:6px; right:8px; font-size:10px; background:var(--accent); color:#fff; border-radius:8px; padding:0 6px; line-height:14px; }
+  .vol { display:flex; align-items:center; gap:10px; padding:8px 0 0; color:var(--fg2); font-size:13px; }
   .vol input { flex:1; }
-  input[type=range] { -webkit-appearance:none; height:6px; border-radius:3px; background:#232a3a; }
+  input[type=range] { -webkit-appearance:none; appearance:none; height:6px; border-radius:3px; background:var(--bg3); outline:none; }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:var(--accent); }
+  input[type=range]::-moz-range-thumb { width:22px; height:22px; border:none; border-radius:50%; background:var(--accent); }
+  /* 内容区 */
+  main { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-bottom:calc(76px + var(--sab)); }
+  .page { display:none; padding:10px 14px 0; }
+  .page.on { display:block; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:2px 0 10px; scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip { padding:7px 13px; border-radius:20px; background:var(--bg2); border:1px solid var(--line); white-space:nowrap; color:var(--fg2); font-size:13px; position:relative; }
+  .chip.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .chip small { opacity:.75; margin-left:3px; }
+  .search { display:flex; gap:8px; margin-bottom:10px; }
+  .search input { flex:1; height:42px; border-radius:12px; border:1px solid var(--line); background:var(--bg2); color:var(--fg); padding:0 12px; font-size:15px; -webkit-user-select:text; user-select:text; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; padding-bottom:12px; }
+  .grid.c3 { grid-template-columns:repeat(3,1fr); }
+  .tile { min-height:72px; padding:10px 8px; border-radius:14px; background:var(--bg2); border:1px solid var(--line); display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; font-weight:600; word-break:break-word; font-size:14px; line-height:1.25; position:relative; transition:transform .08s; }
+  .tile:active { background:var(--bg3); transform:scale(.97); }
+  .tile.playing { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+  .tile small { color:var(--fg2); font-weight:400; font-size:11px; margin-top:4px; display:flex; gap:6px; align-items:center; }
+  .tile .fav { position:absolute; top:6px; right:8px; color:#f5b942; font-size:12px; }
+  .tile .hk { background:var(--bg3); border-radius:6px; padding:0 5px; line-height:16px; font-size:10px; }
+  .tile.empty { color:var(--fg2); font-weight:400; grid-column:1/-1; border-style:dashed; }
+  .tile.add { color:var(--fg2); border-style:dashed; min-height:48px; }
+  .list { display:flex; flex-direction:column; gap:6px; padding-bottom:12px; }
+  .li { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; background:var(--bg2); border:1px solid var(--line); }
+  .li.playing { border-color:var(--accent); }
+  .li .ti { flex:1; min-width:0; }
+  .li .ti b { display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .li .ti small { color:var(--fg2); font-size:11px; display:flex; gap:6px; flex-wrap:wrap; margin-top:3px; }
+  .li .tag { background:var(--bg3); border-radius:6px; padding:0 5px; line-height:15px; font-size:10px; }
+  .li .act { width:38px; height:38px; border-radius:10px; background:var(--bg3); border:0; color:var(--fg); font-size:16px; flex:none; }
+  .li .num { width:26px; color:var(--fg2); font-size:12px; text-align:center; flex:none; }
+  .sec { display:flex; align-items:center; justify-content:space-between; margin:6px 0 8px; }
+  .sec h3 { margin:0; font-size:13px; color:var(--fg2); font-weight:600; letter-spacing:.5px; }
+  .sec button { background:none; border:0; color:var(--accent); font-size:13px; padding:4px; }
+  /* 底部导航 */
+  nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:var(--bg2); border-top:1px solid var(--line); padding-bottom:var(--sab); z-index:5; }
+  nav .n { flex:1; height:58px; border:0; background:none; color:var(--fg2); font-size:11px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; position:relative; }
+  nav .n i { font-style:normal; font-size:20px; line-height:1; }
+  nav .n.on { color:var(--accent); }
+  nav .n .q { position:absolute; top:6px; right:calc(50% - 20px); background:var(--accent); color:#fff; font-size:10px; border-radius:8px; padding:0 5px; line-height:14px; }
+  /* 动作面板 */
+  .sheet { position:fixed; left:0; right:0; bottom:0; background:var(--bg2); border-top:1px solid var(--line); border-radius:18px 18px 0 0; padding:10px 14px calc(14px + var(--sab)); transform:translateY(105%); transition:transform .22s; z-index:7; }
+  .sheet.show { transform:none; }
+  .sheet .ttl { font-weight:600; padding:4px 0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sheet .o { display:flex; align-items:center; gap:10px; width:100%; height:48px; border:0; border-top:1px solid var(--line); background:none; color:var(--fg); font-size:15px; text-align:left; }
+  .sheet .o.red { color:var(--mic); }
+  .mask { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:6; display:none; }
+  .mask.show { display:block; }
   .offline { margin:40px 20px; text-align:center; color:var(--fg2); }
+  .offline div:first-child { font-size:40px; }
+  .sw { display:flex; align-items:center; justify-content:space-between; padding:12px 0; border-top:1px solid var(--line); }
+  .sw small { color:var(--fg2); display:block; margin-top:2px; }
+  .toggle { width:46px; height:26px; border-radius:13px; background:var(--bg3); position:relative; transition:background .15s; flex:none; }
+  .toggle::after { content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:left .15s; }
+  .toggle.on { background:var(--accent); }
+  .toggle.on::after { left:23px; }
+  .hint { color:var(--fg2); font-size:12px; padding:4px 0 10px; line-height:1.5; }
+  .wf { display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:12px; background:var(--bg2); border:1px solid var(--line); margin-bottom:6px; }
+  .wf .ti { flex:1; min-width:0; }
+  .wf .ti b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wf .ti small { color:var(--fg2); font-size:11px; }
 </style>
 </head>
 <body>
 <header><span class="t">🎧 SoundDeck</span><span class="st" id="conn">连接中…</span></header>
-<div class="now" id="now">未播放</div>
-<div class="seek"><i id="seek"></i></div>
-<div class="row">
-  <button class="btn" id="prev">⏮</button>
-  <button class="btn" id="play">▶</button>
-  <button class="btn" id="next">⏭</button>
-  <button class="btn" id="stop">■</button>
-  <button class="btn" id="rec">⏺</button>
-</div>
-<div class="row">
-  <button class="btn" id="mode" style="font-size:13px;height:44px">双路</button>
-  <button class="btn" id="rand" style="font-size:13px;height:44px">🎲 随机</button>
-  <button class="btn" id="hk" style="font-size:13px;height:44px">⌨ 热键</button>
-  <button class="btn" id="ak" style="font-size:13px;height:44px">A 自动按键</button>
-</div>
-<div class="vol"><span>🔊</span><input type="range" id="spk" min="0" max="100" value="100"></div>
-<div class="vol"><span>🎙</span><input type="range" id="mic" min="0" max="100" value="100"></div>
-<div class="tabs" id="tabs"></div>
-<div class="grid" id="grid"></div>
-<div class="offline" id="offline" style="display:none"><div style="font-size:40px">📡</div>与电脑断开连接，正在重试…</div>
+
+<section class="pc">
+  <div class="now" id="now">未播放</div>
+  <div class="seek" id="seek"><div class="bar"><i id="seekFill"></i><b id="seekThumb"></b></div></div>
+  <div class="row">
+    <button class="btn" id="prev">⏮</button>
+    <button class="btn" id="play">▶</button>
+    <button class="btn" id="next">⏭</button>
+    <button class="btn" id="stop">■</button>
+    <button class="btn rec" id="rec">⏺</button>
+  </div>
+  <div class="row">
+    <button class="btn sm" id="mode">双路</button>
+    <button class="btn sm" id="rand">🎲 随机</button>
+    <button class="btn sm" id="stopAll">✕ 全部停止</button>
+    <button class="btn sm" id="micmute">🎙 麦克风</button>
+  </div>
+  <div class="vol"><span>🔊</span><input type="range" id="spk" min="0" max="100" value="100"></div>
+  <div class="vol"><span>🎙</span><input type="range" id="mic" min="0" max="100" value="100"></div>
+</section>
+
+<main>
+  <div class="page on" id="pg-hotbar">
+    <div class="chips" id="hbPages"></div>
+    <div class="grid" id="hbGrid"></div>
+    <div class="hint" id="hbHint"></div>
+  </div>
+  <div class="page" id="pg-lib">
+    <div class="chips" id="tabs"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+  <div class="page" id="pg-search">
+    <div class="search"><input id="q" type="search" placeholder="搜索：名称 / 拼音首字母 / 标签" autocomplete="off" /><button class="btn sm" id="qSort" style="flex:none;width:70px">默认</button></div>
+    <div class="chips" id="tagChips"></div>
+    <div class="list" id="sList"></div>
+  </div>
+  <div class="page" id="pg-queue">
+    <div class="sec"><h3 id="qTitle">播放队列</h3><button id="qClear">清空</button></div>
+    <div class="list" id="qList"></div>
+    <div class="sec"><h3 id="wfTitle">任务流</h3><span></span></div>
+    <div id="wfList"></div>
+  </div>
+  <div class="page" id="pg-set">
+    <div class="sw"><div>全局热键<small id="hkSub">电脑端键盘快捷键</small></div><div class="toggle" id="hk"></div></div>
+    <div class="sw"><div>Auto Keys 自动按键<small id="akSub">按住说话等自动键</small></div><div class="toggle" id="ak"></div></div>
+    <div class="sw"><div>桌面悬浮窗<small id="ovSub">电脑端播放信息悬浮窗</small></div><div class="toggle" id="ov"></div></div>
+    <div class="sw"><div>中文 / English<small>界面语言</small></div><button class="btn sm" id="lang" style="flex:none;width:76px">EN</button></div>
+    <div class="hint" id="setHint">遥控地址：在电脑端「设置 → 遥控」可查看二维码；手机与电脑需在同一局域网。</div>
+  </div>
+</main>
+
+<nav>
+  <button class="n on" data-pg="hotbar"><i>⚡</i><span data-i18n="hotbar">热栏</span></button>
+  <button class="n" data-pg="lib"><i>🎵</i><span data-i18n="library">分类</span></button>
+  <button class="n" data-pg="search"><i>🔍</i><span data-i18n="search">搜索</span></button>
+  <button class="n" data-pg="queue"><i>☰</i><span data-i18n="queue">队列</span><b class="q" id="navQ" style="display:none">0</b></button>
+  <button class="n" data-pg="set"><i>⚙</i><span data-i18n="settings">设置</span></button>
+</nav>
+
+<div class="mask" id="mask"></div>
+<div class="sheet" id="sheet"><div class="ttl" id="sheetT"></div><div id="sheetBody"></div></div>
+<div class="offline" id="offline" style="display:none"><div>📡</div><span data-i18n="offline">与电脑断开连接，正在重试…</span></div>
+
 <script>
 const $ = s => document.querySelector(s);
-let lib = null, state = null, ws = null, cat = null;
+const $$ = s => [...document.querySelectorAll(s)];
+let lib = null, state = null, ws = null, cat = null, hbPage = 0, query = "", qSort = "default", tagSel = new Set();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = ms => { const s = Math.round((ms||0)/1000); return String(Math.floor(s/60)).padStart(2,"0") + ":" + String(s%60).padStart(2,"0"); };
 const hk = h => h ? [...(h.mods||[]).map(m => m.toUpperCase()), h.kind==="mouse" ? "Mouse"+h.key : h.kind==="numpad" ? "Num"+h.code : String(h.key).toUpperCase()].join("+") : "";
+const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 async function api(p, m="GET", b) { const r = await fetch(p, {method:m, headers:{"Content-Type":"application/json"}, body: b ? JSON.stringify(b) : undefined}); if(!r.ok) throw new Error((await r.text()).slice(0,200)); return r.json(); }
-async function load() {
-  lib = await api("/api/library"); state = await api("/api/state");
-  if (!cat || !lib.categories.find(c => c.id === cat)) cat = lib.selectedCategory || lib.categories[0]?.id;
-  const counts = {}; lib.sounds.forEach(s => counts[s.categoryId] = (counts[s.categoryId]||0)+1);
+
+/* ---- i18n ---- */
+const I18N = {
+  zh: { hotbar:"热栏", library:"分类", search:"搜索", queue:"队列", settings:"设置", offline:"与电脑断开连接，正在重试…", idle:"未播放", conn:"● 已连接", recon:"○ 重连中…",
+        nothing:"未播放", mode:{both:"双路", speakers:"扬声器", mic:"麦克风"}, noCat:"这个分类还没有声音", noHb:"热栏还是空的。在电脑端右键声音 →「添加到热栏」，这里就会同步显示。",
+        noResult:"没有匹配的声音", queueEmpty:"队列为空 · 长按声音 →「下一首播放 / 加入队列」", wfEmpty:"还没有任务流 · 在电脑端「队列」面板可把当前队列存为任务流",
+        play:"▶ 播放", nextPlay:"⏭ 下一首播放", addQueue:"☰ 加入队列", favOn:"★ 收藏", favOff:"☆ 取消收藏", stopAll:"✕ 全部停止", cancel:"取消",
+        clearQueue:"清空队列", run:"▶ 运行", stop:"■ 停止", steps:n=>`${n} 步`, confirm:"确定", clearWf:"清空", overlay:"悬浮窗", micmute:"🎙 麦克风", micMuted:"🎙 已静音" },
+  en: { hotbar:"Hotbar", library:"Library", search:"Search", queue:"Queue", settings:"Settings", offline:"Disconnected from PC, retrying…", idle:"Idle", conn:"● Connected", recon:"○ Reconnecting…",
+        nothing:"Nothing playing", mode:{both:"Both", speakers:"Speakers", mic:"Mic"}, noCat:"No sounds in this category", noHb:"Hotbar is empty. On the PC, right-click a sound → “Add to hotbar” and it shows up here.",
+        noResult:"No matching sounds", queueEmpty:"Queue is empty · long-press a sound → “Play next / Add to queue”", wfEmpty:"No workflows yet · save the current queue as a workflow on the PC",
+        play:"▶ Play", nextPlay:"⏭ Play next", addQueue:"☰ Add to queue", favOn:"★ Favorite", favOff:"☆ Unfavorite", stopAll:"✕ Stop all", cancel:"Cancel",
+        clearQueue:"Clear queue", run:"▶ Run", stop:"■ Stop", steps:n=>`${n} steps`, confirm:"OK", clearWf:"Clear", overlay:"Overlay", micmute:"🎙 Mic", micMuted:"🎙 Muted" },
+};
+let lang = "zh";
+const T = (k, ...a) => { const v = I18N[lang][k]; return typeof v === "function" ? v(...a) : (v ?? k); };
+function applyLang() {
+  $$("[data-i18n]").forEach(el => { el.textContent = T(el.dataset.i18n); });
+  document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+  $("#q").placeholder = lang === "en" ? "Search: title / initials / tags" : "搜索：名称 / 拼音首字母 / 标签";
+  $("#lang").textContent = lang === "en" ? "中文" : "EN";
+  $("#qTitle").textContent = T("queue"); $("#wfTitle").textContent = lang === "en" ? "Workflows" : "任务流"; $("#qClear").textContent = T("clearQueue");
+  $("#setHint").textContent = lang === "en" ? "Remote URL: see “Settings → Remote” on the PC for the QR code. Phone and PC must be on the same LAN." : "遥控地址：在电脑端「设置 → 遥控」可查看二维码；手机与电脑需在同一局域网。";
+  $("#stopAll").textContent = T("stopAll");
+  $$(".sw small")[0].textContent = lang === "en" ? "Global hotkeys on the PC" : "电脑端键盘快捷键";
+  $$(".sw small")[1].textContent = lang === "en" ? "Auto Keys (push-to-talk etc.)" : "按住说话等自动键";
+  $("#ovSub").textContent = lang === "en" ? "Now-playing overlay on the PC" : "电脑端播放信息悬浮窗";
+  renderAll();
+}
+
+/* ---- 数据 ---- */
+const byId = id => lib?.sounds.find(s => s.id === id);
+const isPlaying = id => state?.sound && state.sound.id === id && state.status === "playing";
+
+function renderAll() { if (!lib) return; renderHotbar(); renderLib(); renderSearch(); renderQueue(); render(); }
+
+function renderHotbar() {
+  const pages = lib.hotbar.pages || [[]];
+  if (hbPage >= pages.length) hbPage = 0;
+  $("#hbPages").innerHTML = pages.map((p, i) => `<div class="chip ${i===hbPage?"on":""}" data-pg="${i}">${i+1}<small>${p.length}</small></div>`).join("");
+  const ids = pages[hbPage] || [];
+  const tiles = ids.map(id => { const s = byId(id); if (!s) return ""; return tileHtml(s, true); }).join("");
+  $("#hbGrid").innerHTML = tiles || `<div class="tile empty" style="grid-column:1/-1">${pages.some(p => p.length) ? T("noCat") : esc(T("noHb"))}</div>`;
+  $("#hbHint").textContent = lang === "en" ? "Tip: long-press a tile for “play next / add to queue / favorite”." : "小提示：长按方块可「下一首播放 / 加入队列 / 收藏」。";
+}
+function tileHtml(s, big) {
+  return `<div class="tile ${isPlaying(s.id)?"playing":""}" data-s="${s.id}">${s.favorite?'<span class="fav">★</span>':""}${esc(s.title)}<small>${fmt(s.durationMs)}${s.hotkey?`<span class="hk">${esc(hk(s.hotkey))}</span>`:""}</small></div>`;
+}
+function renderLib() {
   const flat = []; const walk = (l, d) => l.forEach(c => { flat.push({...c, d}); walk(c.children||[], d+1); }); walk(lib.categories, 0);
-  $("#tabs").innerHTML = flat.map(c => `<div class="tab ${c.id===cat?"on":""}" data-c="${c.id}" style="${c.d?"opacity:.8;margin-left:"+(c.d*10)+"px":""}">${esc(c.name)} <small>${c.count}</small></div>`).join("");
-  $("#tabs").onclick = e => { const t = e.target.closest("[data-c]"); if (!t) return; cat = t.dataset.c; api("/api/select","POST",{categoryId:cat}); load(); };
-  const ids = new Set([cat]); lib.categories.forEach(c => { if (c.parentId && ids.has(c.parentId)) ids.add(c.id); });
-  const list = lib.sounds.filter(s => ids.has(s.categoryId));
-  $("#grid").innerHTML = list.map(s => `<div class="tile" data-s="${s.id}">${esc(s.title)}<small>${fmt(s.durationMs)}${s.hotkey ? " · " + esc(hk(s.hotkey)) : ""}</small></div>`).join("") || `<div class="tile" style="grid-column:1/-1;color:var(--fg2)">这个分类还没有声音</div>`;
-  $("#grid").onclick = e => { const t = e.target.closest("[data-s]"); if (t) api(`/api/sounds/${t.dataset.s}/play`, "POST", {}); };
-  render();
+  const favN = lib.sounds.filter(s => s.favorite).length;
+  const cats = [{id:"__fav", name:"★ 收藏", count:favN, d:0}, {id:"__all", name:lang==="en"?"All":"全部", count:lib.sounds.length, d:0}, ...flat];
+  if (!cat || !cats.find(c => c.id === cat)) cat = lib.selectedCategory || "__all";
+  $("#tabs").innerHTML = cats.map(c => `<div class="chip ${c.id===cat?"on":""}" data-c="${c.id}" style="${c.d?"opacity:.8;margin-left:"+(c.d*10)+"px":""}">${esc(c.name)} <small>${c.count}</small></div>`).join("");
+  let list;
+  if (cat === "__fav") list = lib.sounds.filter(s => s.favorite);
+  else if (cat === "__all") list = lib.sounds;
+  else { const ids = new Set([cat]); lib.categories.forEach(c => { if (c.parentId && ids.has(c.parentId)) ids.add(c.id); }); list = lib.sounds.filter(s => ids.has(s.categoryId)); }
+  $("#grid").innerHTML = list.map(s => tileHtml(s)).join("") || `<div class="tile empty" style="grid-column:1/-1">${T("noCat")}</div>`;
+}
+function renderSearch() {
+  const tags = [...new Set(lib.sounds.flatMap(s => s.tags || []))].slice(0, 30);
+  $("#tagChips").innerHTML = tags.map(t => `<div class="chip ${tagSel.has(t)?"on":""}" data-t="${esc(t)}">${esc(t)}</div>`).join("");
+  const qs = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let list = lib.sounds.filter(s => { if (tagSel.size && ![...tagSel].every(t => (s.tags||[]).includes(t))) return false; const hay = [s.title, s.py, (s.tags||[]).join(" ")].join(" ").toLowerCase(); return qs.every(q => hay.includes(q)); });
+  const key = { default:null, recent:s => -(s.lastPlayedAt||0), duration:s => -(s.durationMs||0), plays:s => -(s.playCount||0), added:s => -(s.addedAt||0) }[qSort];
+  if (key) list = [...list].sort((a, b) => key(a) - key(b));
+  $("#sList").innerHTML = list.map(s => `<div class="li ${isPlaying(s.id)?"playing":""}" data-s="${s.id}"><div class="ti"><b>${esc(s.title)}</b><small>${fmt(s.durationMs)}${s.hotkey?`<span class="tag">${esc(hk(s.hotkey))}</span>`:""}${(s.tags||[]).slice(0,3).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}${s.playCount?`<span>▶ ${s.playCount}</span>`:""}</small></div><button class="act" data-act="q" data-s="${s.id}">☰</button></div>`).join("")
+    || `<div class="tile empty" style="grid-column:1/-1">${T("noResult")}</div>`;
+}
+async function renderQueue() {
+  const q = await api("/api/queue").catch(() => null);
+  const wfs = await api("/api/workflows").catch(() => []);
+  const queue = q?.items || q?.queue || state?.queue || [];
+  $("#navQ").style.display = queue.length ? "" : "none"; $("#navQ").textContent = queue.length;
+  $("#qList").innerHTML = queue.map((s, i) => `<div class="li"><span class="num">${i+1}</span><div class="ti"><b>${esc(s.title)}</b><small>${fmt(s.durationMs)}</small></div><button class="act" data-rm="${esc(s.id)}" style="color:var(--mic)">✕</button></div>`).join("")
+    || `<div class="tile empty" style="grid-column:1/-1">${T("queueEmpty")}</div>`;
+  $("#wfList").innerHTML = (wfs.workflows || wfs || []).map(w => `<div class="wf" data-wf="${esc(w.id)}"><div class="ti"><b>${esc(w.name)}</b><small>${T("steps", (w.steps||[]).length)}${w.repeat?` · ${lang==="en"?"repeat":"重复"} ×${w.repeat}`:""}</small></div><button class="act" data-run="${esc(w.id)}">▶</button><button class="act" data-wstop="1" style="color:var(--mic)">■</button></div>`).join("")
+    || `<div class="tile empty" style="grid-column:1/-1">${T("wfEmpty")}</div>`;
 }
 function render() {
   if (!state) return;
-  $("#now").innerHTML = state.sound ? `<b>${esc(state.sound.title)}</b> · ${fmt(state.positionMs)} / ${fmt(state.durationMs)}` : "未播放";
-  $("#seek").style.width = (state.durationMs ? Math.min(100, state.positionMs/state.durationMs*100) : 0) + "%";
-  $("#seek").style.background = state.mode === "speakers" ? "var(--accent)" : "var(--mic)";
+  const idle = T("idle");
+  $("#now").innerHTML = state.sound ? `<span class="ttl">${esc(state.sound.title)}</span><small>${fmt(state.positionMs)} / ${fmt(state.durationMs)}${state.queue?.length?` · ☰ ${state.queue.length}`:""}${state.workflow?` · ⚙ ${esc(state.workflow.name||"")}`:""}</small>` : idle;
+  const pct = state.durationMs ? Math.min(100, state.positionMs/state.durationMs*100) : 0;
+  $("#seekFill").style.width = pct + "%"; $("#seekThumb").style.left = pct + "%";
+  $("#seekFill").style.background = state.playMode === "speakers" ? "var(--accent)" : "var(--mic)";
   $("#play").textContent = state.status === "playing" ? "⏸" : "▶";
   $("#play").classList.toggle("on", state.status === "playing");
-  $("#mode").textContent = {both:"双路", speakers:"扬声器", mic:"麦克风"}[state.playMode] || "双路";
+  $("#mode").textContent = T("mode")[state.playMode] || T("mode").both;
   $("#mode").classList.toggle("on", state.playMode !== "both");
+  $("#rec").classList.toggle("on", !!state.recording);
   $("#hk").classList.toggle("on", !!state.hotkeysEnabled);
   $("#ak").classList.toggle("on", !!state.autokeysEnabled);
-  $("#rec").classList.toggle("rec", !!state.recording);
-  $("#spk").value = Math.round(state.speakerVolume*100); $("#mic").value = Math.round(state.micVolume*100);
+  $("#ov").classList.toggle("on", state.overlayMode && state.overlayMode !== "off");
+  $("#micmute").textContent = state.micMuted ? T("micMuted") : T("micmute");
+  $("#micmute").classList.toggle("on", !!state.micMuted);
+  if (document.activeElement !== $("#spk")) $("#spk").value = Math.round(state.speakerVolume*100);
+  if (document.activeElement !== $("#mic")) $("#mic").value = Math.round(state.micVolume*100);
+  $$(".tile,.li").forEach(el => el.classList.toggle("playing", isPlaying(el.dataset.s)));
+  const wf = state.workflow; if (wf && !$("#pg-queue").classList.contains("on")) { $("#navQ").style.display = ""; }
 }
+
+/* ---- 交互 ---- */
+async function load() {
+  lib = await api("/api/library"); state = await api("/api/state");
+  const l = lib.settings?.ui?.lang; if (l && I18N[l] && l !== lang) { lang = l; }
+  document.documentElement.dataset.theme = lib.settings?.theme || "dark";
+  renderAll(); renderQueue();
+}
+const play = async (s) => { vib(12); await api(`/api/sounds/${s.id}/play`, "POST", {}).catch(() => {}); };
+let pressTimer = null, longFired = false;
+function bindPress(el, onLong) {
+  const start = e => { longFired = false; pressTimer = setTimeout(() => { longFired = true; vib(30); onLong(e); }, 420); };
+  const end = () => { clearTimeout(pressTimer); pressTimer = null; };
+  const cancel = () => end();
+  el.addEventListener("touchstart", start, {passive:true}); el.addEventListener("mousedown", start);
+  el.addEventListener("touchend", end); el.addEventListener("mouseup", end); el.addEventListener("mouseleave", cancel); el.addEventListener("touchcancel", cancel);
+}
+bindPress($("#hbGrid"), e => { const t = e.target.closest?.("[data-s]") || document.elementFromPoint(e.touches?.[0]?.clientX || 0, e.touches?.[0]?.clientY || 0)?.closest("[data-s]"); if (t) openSheet(t.dataset.s); });
+bindPress($("#grid"), e => { const t = e.target.closest?.("[data-s]") || document.elementFromPoint(e.touches?.[0]?.clientX || 0, e.touches?.[0]?.clientY || 0)?.closest("[data-s]"); if (t) openSheet(t.dataset.s); });
+bindPress($("#sList"), e => { const t = (e.touches ? document.elementFromPoint(e.touches[0].clientX, e.touches[0].clientY) : e.target)?.closest("[data-s]"); if (t) openSheet(t.dataset.s); });
+$("#hbGrid").onclick = e => { if (longFired) return; const t = e.target.closest("[data-s]"); if (t) play({id:t.dataset.s}); };
+$("#grid").onclick = e => { if (longFired) return; const t = e.target.closest("[data-s]"); if (t) play({id:t.dataset.s}); };
+$("#sList").onclick = e => { const a = e.target.closest("[data-act]"); if (a) { openSheet(a.dataset.s); return; } if (longFired) return; const t = e.target.closest("[data-s]"); if (t) play({id:t.dataset.s}); };
+$("#hbPages").onclick = e => { const t = e.target.closest("[data-pg]"); if (t) { hbPage = +t.dataset.pg; renderHotbar(); } };
+$("#tabs").onclick = e => { const t = e.target.closest("[data-c]"); if (!t) return; cat = t.dataset.c; api("/api/select", "POST", {categoryId: cat === "__fav" || cat === "__all" ? null : cat}).catch(() => {}); renderLib(); };
+let qT = null;
+$("#q").oninput = e => { clearTimeout(qT); qT = setTimeout(() => { query = e.target.value; renderSearch(); }, 120); };
+$("#qSort").onclick = () => { const o = ["default","recent","plays","duration","added"]; qSort = o[(o.indexOf(qSort)+1)%o.length]; $("#qSort").textContent = {default:lang==="en"?"Default":"默认", recent:lang==="en"?"Recent":"最近", plays:lang==="en"?"Plays":"次数", duration:lang==="en"?"Length":"时长", added:lang==="en"?"Added":"添加"}[qSort]; renderSearch(); };
+$("#tagChips").onclick = e => { const t = e.target.closest("[data-t]"); if (!t) return; tagSel.has(t.dataset.t) ? tagSel.delete(t.dataset.t) : tagSel.add(t.dataset.t); renderSearch(); };
+$("#qList").onclick = async e => { const r = e.target.closest("[data-rm]"); if (r) { await api(`/api/queue/${r.dataset.rm}`, "DELETE"); renderQueue(); } };
+$("#qClear").onclick = async () => { vib(12); await api("/api/queue/clear", "POST", {}); renderQueue(); };
+$("#wfList").onclick = async e => { const r = e.target.closest("[data-run]"); if (r) { vib(12); await api(`/api/workflows/${r.dataset.run}/run`, "POST", {}); } const s = e.target.closest("[data-wstop]"); if (s) await api("/api/workflows/stop", "POST", {}); };
+$$("nav .n").forEach(b => b.onclick = () => { vib(8); $$("nav .n").forEach(x => x.classList.toggle("on", x === b)); $$(".page").forEach(p => p.classList.toggle("on", p.id === "pg-" + b.dataset.pg)); if (b.dataset.pg === "queue") renderQueue(); });
+
+/* 动作面板 */
+function openSheet(sid) {
+  const s = byId(sid); if (!s) return;
+  $("#sheetT").textContent = s.title;
+  const o = [
+    ["play", () => play(s)],
+    ["nextPlay", () => api(`/api/sounds/${sid}/queue`, "POST", {next:true}).then(renderQueue)],
+    ["addQueue", () => api(`/api/sounds/${sid}/queue`, "POST", {next:false}).then(renderQueue)],
+    [s.favorite ? "favOff" : "favOn", () => api(`/api/sounds/${sid}`, "PATCH", {favorite: !s.favorite}).then(load)],
+    ["stopAll", () => api("/api/player/stop_all", "POST", {})],
+    ["cancel", () => {}],
+  ];
+  $("#sheetBody").innerHTML = o.map(([k], i) => `<button class="o ${k==="stopAll"?"red":""}" data-i="${i}">${esc(T(k))}</button>`).join("");
+  $("#sheetBody").onclick = async e => { const b = e.target.closest("[data-i]"); if (!b) return; closeSheet(); await o[+b.dataset.i][1](); };
+  $("#sheet").classList.add("show"); $("#mask").classList.add("show");
+}
+const closeSheet = () => { $("#sheet").classList.remove("show"); $("#mask").classList.remove("show"); };
+$("#mask").onclick = closeSheet;
+
+/* 播放器 */
 $("#prev").onclick = () => api("/api/player/prev","POST",{}); $("#next").onclick = () => api("/api/player/next","POST",{});
 $("#play").onclick = () => api("/api/player/play_pause","POST",{}); $("#stop").onclick = () => api("/api/player/stop","POST",{});
+$("#stopAll").onclick = () => api("/api/player/stop_all","POST",{});
 $("#rec").onclick = () => state?.recording ? api("/api/recording/stop","POST",{}) : api("/api/recording/start","POST",{source:"speakers"});
 $("#mode").onclick = async () => { const o = ["both","speakers","mic"]; await api("/api/player/mode","POST",{mode:o[(o.indexOf(state.playMode)+1)%3]}); };
 $("#rand").onclick = () => api("/api/player/random","POST",{});
+$("#micmute").onclick = () => api("/api/player/mic_mute","POST",{value: !state?.micMuted});
 $("#hk").onclick = () => api("/api/hotkeys/toggle","POST",{});
 $("#ak").onclick = () => api("/api/settings","POST",{autokeys:{enabled:!state.autokeysEnabled}});
+$("#ov").onclick = () => api("/api/settings","POST",{ui:{overlay_mode: (state?.overlayMode && state.overlayMode !== "off") ? "off" : "playing"}}).then(load);
+$("#lang").onclick = async () => { lang = lang === "en" ? "zh" : "en"; applyLang(); api("/api/settings","POST",{ui:{lang}}).catch(() => {}); };
 $("#spk").oninput = e => api("/api/player/volume","POST",{value:+e.target.value/100});
 $("#mic").oninput = e => api("/api/player/mic_volume","POST",{value:+e.target.value/100});
+// 进度条：点按 / 拖动定位
+(() => { const el = $("#seek"), bar = el.querySelector(".bar"); let dragging = false;
+  const pos = e => { const x = (e.touches ? e.touches[0].clientX : e.clientX); const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - r.left) / r.width)); };
+  const go = p => { if (!state?.durationMs) return; api("/api/player/seek","POST",{ms: Math.round(p * state.durationMs)}); };
+  const down = e => { if (!state?.durationMs) return; dragging = true; el.classList.add("act"); $("#seekFill").style.width = pos(e)*100 + "%"; };
+  const move = e => { if (!dragging) return; const p = pos(e); $("#seekFill").style.width = p*100 + "%"; $("#seekThumb").style.left = p*100 + "%"; e.preventDefault(); };
+  const up = e => { if (!dragging) return; dragging = false; el.classList.remove("act"); go(pos(e)); };
+  el.addEventListener("mousedown", down); el.addEventListener("touchstart", down, {passive:true});
+  el.addEventListener("mousemove", move); el.addEventListener("touchmove", move, {passive:false});
+  window.addEventListener("mouseup", up); el.addEventListener("touchend", up);
+})();
+
 function connect() {
-  ws = new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
-  ws.onopen = () => { $("#conn").textContent = "● 已连接"; $("#offline").style.display = "none"; };
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.type === "state") { state = m.data; render(); } else if (m.type === "library_changed" || m.type === "sound_added") load(); };
-  ws.onclose = () => { $("#conn").textContent = "○ 重连中…"; $("#offline").style.display = ""; setTimeout(connect, 1000); };
+  ws = new WebSocket(`${location.protocol==="https"?"wss":"ws"}://${location.host}/ws`);
+  ws.onopen = () => { $("#conn").textContent = T("conn"); $("#conn").classList.add("on"); $("#offline").style.display = "none"; };
+  ws.onmessage = e => { const m = JSON.parse(e.data);
+    if (m.type === "state") { state = m.data; render(); if ((m.data.queue?.length || 0) !== lastQ) { lastQ = m.data.queue?.length || 0; renderQueue(); } }
+    else if (m.type === "library_changed" || m.type === "sound_added" || m.type === "sound_updated" || m.type === "theme") load().catch(() => {}); };
+  ws.onclose = () => { $("#conn").textContent = T("recon"); $("#conn").classList.remove("on"); $("#offline").style.display = ""; setTimeout(connect, 1000); };
 }
+let lastQ = -1;
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js");
-load().then(connect).catch(() => setTimeout(load, 1500));
+document.addEventListener("contextmenu", e => e.preventDefault());
+applyLang();
+load().then(connect).catch(() => setTimeout(() => load().then(connect).catch(() => setTimeout(load, 1500)), 1500));
 </script>
 </body>
 </html>

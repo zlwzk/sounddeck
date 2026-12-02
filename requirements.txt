@@ -13,5 +13,6 @@ keyboard>=0.13.5
 mouse>=0.7.1
 imageio-ffmpeg>=0.5
 mutagen>=1.47
+pypinyin>=0.51
 # 打包
 pyinstaller>=6.0

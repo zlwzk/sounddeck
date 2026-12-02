@@ -62,6 +62,7 @@ class App:
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.api = FastAPI(title="SoundDeck")
         self.hotkeys = None
+        self.overlay = None  # 由 app.py 注入（悬浮窗控制器）
         self._queue: asyncio.Queue = None
         self._build_routes()
         self.engine.on_event(self._on_engine_event)
@@ -120,6 +121,51 @@ class App:
         self.hotkeys = HotkeyManager(self.lib, self.engine, self.handle_action, lambda: self._broadcast("hotkeys", {"enabled": self.hotkeys.enabled}))
         self.hotkeys.install_numcode()
         self.hotkeys.rebuild()
+        self.lib.ensure_py()
+        self._start_watchdog()
+
+    # ---------- 文件夹库实时同步 ----------
+    def _start_watchdog(self) -> None:
+        """后台轮询文件夹库（每 3 秒比对 文件名+大小 集合），增删改名即时反映到库中。"""
+        self._snapshots: dict[str, dict[str, int]] = {}
+
+        def snap(folder: dict) -> dict[str, int]:
+            out = {}
+            try:
+                for p in self.lib.iter_media_files(folder):
+                    try:
+                        out[str(p)] = os.path.getsize(p)
+                    except OSError:
+                        pass
+            except Exception:
+                pass
+            return out
+
+        def loop() -> None:
+            while True:
+                time.sleep(3.0)
+                try:
+                    if not self.lib.settings.get("watch_folders", True):
+                        continue
+                    changed = False
+                    for folder in self.lib.folders():
+                        fid = folder["id"]
+                        cur = snap(folder)
+                        prev = self._snapshots.get(fid)
+                        self._snapshots[fid] = cur
+                        if prev is None:
+                            continue
+                        if cur != prev:
+                            r = self._scan(folder)
+                            self.lib.save()
+                            if r.get("added") or r.get("removed") or r.get("updated"):
+                                changed = True
+                    if changed:
+                        self._broadcast("library_changed", {"source": "watchdog"})
+                except Exception:
+                    pass
+
+        threading.Thread(target=loop, daemon=True, name="sd-watchdog").start()
 
     def handle_action(self, action: str, arg=None) -> None:
         e = self.engine
@@ -171,7 +217,7 @@ class App:
         elif action == "mode_mic":
             s["play_mode"] = "mic"
         elif action == "mode_next":
-            order = ["both", "speakers", "mic"] if e.outputs.get("mic") else ["both", "speakers"]
+            order = ["both", "speakers", "mic"] if any(k.startswith("mic") for k in e.outputs) else ["both", "speakers"]
             i = order.index(s.get("play_mode", "both")) if s.get("play_mode") in order else 0
             s["play_mode"] = order[(i + 1) % len(order)]
         elif action == "toggle_autokeys":
@@ -182,6 +228,15 @@ class App:
             s["repeat"] = not s.get("repeat")
         elif action == "continue":
             s["continue_playback"] = not s.get("continue_playback")
+        elif action == "stop_all":
+            e.stop_all()
+        elif action == "overlay":
+            if self.overlay:
+                self.overlay.toggle()
+        elif action == "queue_selected":
+            sel = self.lib.sound(self.lib.data.get("selected_sound") or "")
+            if sel:
+                e.queue_add(sel["id"])
         self._broadcast("state", e.state())
 
     # ---------- 路由 ----------
@@ -197,7 +252,7 @@ class App:
         async def _(request: Request, call_next):
             resp = await call_next(request)
             # 前端资源不缓存，保证升级/刷新后立即生效
-            if request.url.path == "/" or request.url.path.startswith(("/static", "/remote", "/sw.js", "/manifest")):
+            if request.url.path == "/" or request.url.path.startswith(("/static", "/remote", "/overlay", "/sw.js", "/manifest")):
                 resp.headers["Cache-Control"] = "no-cache"
             return resp
 
@@ -208,6 +263,10 @@ class App:
         @api.get("/remote", response_class=HTMLResponse)
         async def remote():
             return (WEB_DIR / "remote.html").read_text(encoding="utf-8")
+
+        @api.get("/overlay", response_class=HTMLResponse)
+        async def overlay():
+            return (WEB_DIR / "overlay.html").read_text(encoding="utf-8")
 
         @api.get("/manifest.json")
         async def manifest():
@@ -264,9 +323,9 @@ class App:
         @api.post("/api/settings")
         async def settings(request: Request):
             patch = await request.json()
-            old_devices = (self.lib.settings.get("speaker_device"), self.lib.settings.get("mic_device"))
+            old_devices = (self.lib.settings.get("speaker_device"), self.lib.settings.get("mic_device"), tuple(self.lib.settings.get("mic_devices") or []))
             self.lib.update_settings(patch)
-            changed = old_devices != (self.lib.settings.get("speaker_device"), self.lib.settings.get("mic_device"))
+            changed = old_devices != (self.lib.settings.get("speaker_device"), self.lib.settings.get("mic_device"), tuple(self.lib.settings.get("mic_devices") or []))
             if changed:
                 await asyncio.to_thread(self.engine.configure_outputs)
             self.engine.apply_volumes()
@@ -274,6 +333,12 @@ class App:
                 self.hotkeys.rebuild()
             self.lib.save()
             self._broadcast("state", self.engine.state())
+            self._broadcast("theme", {"theme": self.lib.settings.get("theme", "dark"), "density": self.lib.settings.get("density", "comfortable")})
+            if self.overlay:
+                try:
+                    await asyncio.to_thread(self.overlay.apply_mode)
+                except Exception:
+                    pass
             return self.lib.settings
 
         @api.get("/api/devices")
@@ -369,8 +434,191 @@ class App:
                     self.hotkeys.rebuild()
             if "artist" in body:
                 s["artist"] = body["artist"]
+            self.lib.set_sound_fields(sid, body)
             self.lib.emit("sound_updated", {"sound": s})
             return s
+
+        @api.post("/api/sounds/{sid}/preview")
+        async def preview_sound(sid: str, request: Request):
+            body = await request.json() if await request.body() else {}
+            s = self.lib.sound(sid)
+            if not s:
+                raise HTTPException(404)
+            await asyncio.to_thread(self.engine.preview, s, float(body.get("seconds", 3.0)))
+            return {"ok": True}
+
+        @api.post("/api/sounds/{sid}/queue")
+        async def queue_sound(sid: str, request: Request):
+            body = await request.json() if await request.body() else {}
+            return self.engine.queue_add(sid, bool(body.get("next")), body.get("mode"))
+
+        @api.get("/api/sounds/{sid}/waveform")
+        async def mini_waveform(sid: str, points: int = 80):
+            s = self.lib.sound(sid)
+            if not s or not Path(s["path"]).exists():
+                raise HTTPException(404)
+            return await asyncio.to_thread(self.engine.waveform, s["path"], max(16, min(300, points)))
+
+        @api.post("/api/preview/stop")
+        async def preview_stop():
+            self.engine.preview_stop()
+            return {"ok": True}
+
+        @api.delete("/api/queue/{sid}")
+        async def queue_remove(sid: str):
+            return self.engine.queue_remove(sid)
+
+        @api.get("/api/queue")
+        async def queue_state():
+            return self.engine.queue_state()
+
+        @api.post("/api/queue/clear")
+        async def queue_clear():
+            return self.engine.queue_clear()
+
+        @api.post("/api/player/stop_all")
+        async def player_stop_all():
+            self.engine.stop_all()
+            return {"ok": True}
+
+        @api.post("/api/overlay")
+        async def overlay_toggle(request: Request):
+            if self.overlay:
+                await asyncio.to_thread(self.overlay.toggle)
+            return {"visible": bool(self.overlay and self.overlay.visible)}
+
+        @api.post("/api/editor/slice")
+        async def editor_slice(request: Request):
+            body = await request.json()
+            try:
+                r = await asyncio.to_thread(self.engine.slice_to_sound, body["path"], float(body["start"]), float(body["end"]), body.get("title"), body.get("format", "wav"), body.get("categoryId"))
+            except Exception as exc:
+                raise HTTPException(400, str(exc))
+            self.lib.emit("library_changed", {"added": 1})
+            return r
+
+        # ---------- 任务流 / 统计 / 配置 ----------
+        @api.get("/api/workflows")
+        async def workflows():
+            return self.lib.workflows()
+
+        @api.post("/api/workflows")
+        async def workflow_save(request: Request):
+            try:
+                wf = self.lib.workflow_save(await request.json())
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            self.lib.emit("library_changed", {})
+            return wf
+
+        @api.delete("/api/workflows/{wid}")
+        async def workflow_delete(wid: str):
+            self.lib.workflow_delete(wid)
+            self.lib.emit("library_changed", {})
+            return {"ok": True}
+
+        @api.post("/api/workflows/{wid}/run")
+        async def workflow_run(wid: str):
+            try:
+                return await asyncio.to_thread(self.engine.workflow_run, wid)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+
+        @api.post("/api/workflows/stop")
+        async def workflow_stop():
+            self.engine.workflow_stop()
+            return {"ok": True}
+
+        @api.get("/api/stats")
+        async def stats():
+            return self.lib.stats()
+
+        @api.get("/api/config/export")
+        async def config_export():
+            return self.lib.export_config()
+
+        @api.post("/api/config/import")
+        async def config_import(request: Request):
+            body = await request.json()
+            try:
+                r = self.lib.import_config(body)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            self.lib.ensure_py()
+            self.lib.save()
+            if self.hotkeys:
+                self.hotkeys.rebuild()
+            self.lib.emit("library_changed", {})
+            return r
+
+        @api.post("/api/config/write")
+        async def config_write(request: Request):
+            body = await request.json()
+            p = Path(body.get("path", ""))
+            if p.suffix.lower() != ".json":
+                raise HTTPException(400, "文件名需以 .json 结尾")
+            p.write_text(json.dumps(body.get("data"), ensure_ascii=False, indent=2), encoding="utf-8")
+            return {"ok": True, "path": str(p)}
+
+        @api.post("/api/config/read")
+        async def config_read(request: Request):
+            body = await request.json()
+            p = Path(body.get("path", ""))
+            if not p.is_file():
+                raise HTTPException(404, "文件不存在")
+            payload = json.loads(p.read_text(encoding="utf-8"))
+            try:
+                r = self.lib.import_config(payload)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            self.lib.ensure_py()
+            self.lib.save()
+            if self.hotkeys:
+                self.hotkeys.rebuild()
+            self.lib.emit("library_changed", {})
+            return r
+
+        # ---------- 音效库市场（Freesound） ----------
+        @api.get("/api/market/search")
+        async def market_search(q: str = Query(...), page: int = 1):
+            key = (self.lib.settings.get("market") or {}).get("freesound_key") or ""
+            if not key:
+                raise HTTPException(400, "请先在设置中填写 Freesound API Key（freesound.org/apiv2/apply 免费申请）")
+            import urllib.parse
+            import urllib.request
+
+            url = f"https://freesound.org/apiv2/search/text/?query={urllib.parse.quote(q)}&page={page}&page_size=20&fields=id,name,user(username),duration,license,previews,url&token={key}"
+            try:
+                with urllib.request.urlopen(url, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except Exception as exc:
+                raise HTTPException(502, f"Freesound 请求失败：{exc}")
+            return {"results": [{"id": r["id"], "name": r.get("name"), "user": (r.get("user") or {}).get("username"), "duration": round(r.get("duration") or 0, 1), "license": r.get("license"), "preview": (r.get("previews") or {}).get("preview-hq-mp3") or (r.get("previews") or {}).get("preview-lq-mp3"), "url": r.get("url")} for r in data.get("results", [])]}
+
+        @api.post("/api/market/download")
+        async def market_download(request: Request):
+            body = await request.json()
+            key = (self.lib.settings.get("market") or {}).get("freesound_key") or ""
+            if not key:
+                raise HTTPException(400, "缺少 Freesound API Key")
+            import urllib.request
+
+            with urllib.request.urlopen(f"https://freesound.org/apiv2/sounds/{int(body['id'])}/?fields=name,previews,license,url&token={key}", timeout=15) as resp:
+                info = json.loads(resp.read().decode("utf-8"))
+            prev = (info.get("previews") or {}).get("preview-hq-mp3")
+            if not prev:
+                raise HTTPException(404, "该音效没有可下载的预览")
+            out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings")) / "freesound"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r'[\\/:*?"<>|]+', "_", info.get("name") or f"freesound-{body['id']}").strip() or "sound"
+            out = out_dir / f"{safe}-{body['id']}.mp3"
+            urllib.request.urlretrieve(prev, str(out))
+            dur = self._probe(str(out)).get("duration_ms")
+            sound = self.lib.add_sound(str(out), self.lib.data.get("selected_category"), title=safe, duration_ms=dur, artist="Freesound / CC", source="freesound")
+            sound["tags"] = ["freesound"]
+            self.lib.save()
+            self.lib.emit("library_changed", {"added": 1})
+            return {"ok": True, "title": sound["title"], "path": str(out), "license": info.get("license")}
 
         @api.delete("/api/sounds/{sid}")
         async def delete_sound(sid: str, delete_file: bool = False):
@@ -416,6 +664,8 @@ class App:
                 self.engine.set_speaker_volume(float(body.get("value", 1)))
             elif action == "mic_volume":
                 self.engine.set_mic_volume(float(body.get("value", 1)))
+            elif action == "mic_mute":
+                self.engine.set_user_mic_muted(bool(body.get("value", True)))
             elif action == "mode":
                 self.lib.settings["play_mode"] = body.get("mode", "both")
             elif action == "repeat":
@@ -859,4 +1109,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

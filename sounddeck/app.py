@@ -105,14 +105,19 @@ class Tray:
     def run(self) -> None:
         import pystray
 
-        menu = pystray.Menu(
+        items = [
             pystray.MenuItem("打开 SoundDeck", lambda *_: self.on_show(), default=True),
             pystray.MenuItem("播放 / 暂停", lambda *_: self.app.handle_action("play_pause")),
-            pystray.MenuItem("停止", lambda *_: self.app.engine.stop()),
+            pystray.MenuItem("停止", lambda *_: self.app.engine.stop_all()),
+        ]
+        for label, fn in getattr(self, "extra_items", []) or []:
+            items.append(pystray.MenuItem(label, lambda *_, fn=fn: fn()))
+        items += [
             pystray.MenuItem("手机遥控地址", lambda *_: self._copy_url()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("退出", lambda *_: self.on_quit()),
-        )
+        ]
+        menu = pystray.Menu(*items)
         self.icon = pystray.Icon("sounddeck", self._icon(), APP_NAME, menu)
         self.icon.run()
 
@@ -193,6 +198,149 @@ class NativeApi:
                 self.window.minimize()
             except Exception:
                 pass
+
+    def hide_overlay(self) -> None:
+        if self.overlay_hide:
+            try:
+                self.overlay_hide()
+            except Exception:
+                pass
+
+
+class Overlay:
+    """悬浮窗：独立无边框置顶小窗，WS_EX_NOACTIVATE 保证永不抢焦点（游戏全屏/窗口化下均安全）。
+    由引擎事件驱动显示/隐藏，内容通过 evaluate_js 更新（不会激活窗口）。"""
+
+    def __init__(self, app) -> None:
+        self.app = app
+        self.win = None
+        self.visible = False
+        self._timer = None
+        self._pos = app.lib.settings.get("ui", {}).get("overlay_pos") or None
+
+    def create(self) -> None:
+        import webview
+
+        url = f"http://127.0.0.1:{self.app.port}/overlay?token={self.app.token}"
+        x, y = (self._pos["x"], self._pos["y"]) if isinstance(self._pos, dict) and "x" in self._pos else (None, None)
+        kw = dict(width=360, height=112, frameless=True, on_top=True, easy_drag=False, transparent=True, hidden=True, background_color="#000000", text_select=False)
+        if x is not None:
+            kw["x"], kw["y"] = x, y
+        else:
+            import ctypes
+
+            sw, sh = ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1)
+            kw["x"], kw["y"] = sw - 400, 24
+        self.win = webview.create_window("SoundDeck Overlay", url, **kw)
+        try:
+            self.win.events.loaded += self._on_loaded
+        except Exception:
+            pass
+        self.app.engine.on_event(self._on_event)
+
+    def _on_loaded(self) -> None:
+        try:
+            self._no_activate()
+            self.win.dom.get_element("body").on("drop", self._on_drop)
+        except Exception:
+            pass
+        if self.mode() == "always":
+            self.show()
+        else:
+            try:
+                self.win.hide()
+            except Exception:
+                pass
+
+    def _on_drop(self, event) -> None:
+        """把文件拖到悬浮窗即加入库（全局拖放的落地替代方案）。"""
+        import json
+
+        try:
+            files = [f.get("pywebviewFullPath") for f in (event.get("dataTransfer") or {}).get("files", [])]
+            files = [f for f in files if f]
+            if files:
+                threading.Thread(target=self._import, args=(files,), daemon=True).start()
+        except Exception:
+            pass
+
+    def _import(self, files: list[str]) -> None:
+        try:
+            import urllib.request
+
+            req = urllib.request.Request(f"http://127.0.0.1:{self.app.port}/api/sounds", data=json.dumps({"paths": files}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=10).read()
+        except Exception:
+            pass
+
+    def _no_activate(self) -> None:
+        """WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW：不激活、不进任务栏/Alt+Tab。"""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+
+            hwnd = int(self.win.native.Handle)
+            GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW = -20, 0x08000000, 0x80
+            st = ctypes.windll.user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+            ctypes.windll.user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, st | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+        except Exception:
+            pass
+
+    def show(self) -> None:
+        if self.win is None or self.visible:
+            return
+        try:
+            self.win.show()
+            self.visible = True
+            if self._timer:
+                self._timer.cancel()
+        except Exception:
+            pass
+
+    def hide(self) -> None:
+        if self.win is None or not self.visible:
+            return
+        try:
+            self._save_pos()
+            self.win.hide()
+        except Exception:
+            pass
+        self.visible = False
+
+    def _save_pos(self) -> None:
+        try:
+            x, y = self.win.x, self.win.y
+            self.app.lib.settings.setdefault("ui", {})["overlay_pos"] = {"x": x, "y": y}
+        except Exception:
+            pass
+
+    def toggle(self) -> None:
+        self.hide() if self.visible else self.show()
+
+    def _on_event(self, event: str, data: dict) -> None:
+        mode = self.mode()
+        if event == "sound_started":
+            if mode != "off":
+                self.show()
+        elif event == "sound_ended":
+            if self.visible and mode == "playing":
+                self._timer = threading.Timer(1.5, self.hide)
+                self._timer.daemon = True
+                self._timer.start()
+
+    def mode(self) -> str:
+        return self.app.lib.settings.get("ui", {}).get("overlay_mode", "playing")
+
+    def apply_mode(self) -> None:
+        """设置变更后同步：always → 常驻；playing → 空闲时隐藏；off → 隐藏。"""
+        m = self.mode()
+        if m == "always":
+            self.show()
+        elif m == "playing" and self.visible and self.app.engine.status == "stopped":
+            self.hide()
+        elif m == "off":
+            self.hide()
 
 
 def _attach_console() -> None:
@@ -279,10 +427,16 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     app.show_window = on_show
+    overlay = None
+    if not args.no_window:
+        overlay = Overlay(app)
+        app.overlay = overlay
 
     tray = None
     if not args.no_tray:
         tray = Tray(app, on_show, on_quit)
+        if overlay:
+            tray.extra_items = [("悬浮窗 开/关", lambda *_: overlay.toggle())]
         threading.Thread(target=tray.run, daemon=True, name="sd-tray").start()
 
     if not args.no_window:
@@ -296,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             APP_NAME, url, width=w_, height=h_, min_size=(980, 640), background_color="#0f1117",
             text_select=True, confirm_close=False, js_api=NativeApi(),
         )
+        overlay.create()
 
         def on_drop(event):
             import json
@@ -327,6 +482,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             native = window.js_api
             native.window = window
+            if overlay:
+                native.overlay_hide = overlay.hide
         except Exception:
             pass
         try:

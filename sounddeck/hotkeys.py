@@ -36,6 +36,9 @@ SPECIAL_ACTIONS = {
     "toggle_hotkeys": "开关热键",
     "repeat": "开关单曲循环",
     "continue": "开关连播",
+    "stop_all": "全部停止（含队列/任务流）",
+    "overlay": "显示/隐藏悬浮窗",
+    "queue_selected": "选中声音加入队列",
 }
 
 

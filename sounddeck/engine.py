@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from .bass import (
     BASS_MIXER_END,
     BASS_POS_BYTE,
     BASS_STREAM_DECODE,
+    BASS_SAMPLE_FLOAT,
     BASS_ATTRIB_VOL,
     BassError,
     LoopbackRecorder,
@@ -33,7 +35,9 @@ class Engine:
         self.bass = get_bass()
         self.lock = threading.RLock()
         self.events: list[Callable[[str, dict], None]] = []
-        self.mixer = self.bass.mix.BASS_Mixer_StreamCreate(48000, 2, BASS_STREAM_DECODE)
+        # 必须 FLOAT：WASAPI 回调按 float32 交付给设备（BASSWASAPI AUTOFORMAT 负责转为设备格式）；
+        # 若建成 16-bit mixer，会把 16-bit 字节当作 float 写入设备 → 静音/噪声。
+        self.mixer = self.bass.mix.BASS_Mixer_StreamCreate(48000, 2, BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT)
         self.outputs: dict[str, WasapiOutput] = {}
         self.split: dict[str, int] = {}
         self.devices: list[dict] = []
@@ -51,6 +55,18 @@ class Engine:
         self.autokeys = None  # 由 app 注入
         self.status = "stopped"
         self._stop_flag = False
+        # 播放队列 / 任务流 / 试听
+        self.queue: list[str] = []  # 声音 id 列表（接下来播放）
+        self._queue_mode: Optional[str] = None
+        self._queue_by = "ui"
+        self.workflow: Optional[dict] = None  # 正在运行的任务流 {id,name,step,steps}
+        self._wf_token = 0
+        self._preview_stop = threading.Event()
+        self._preview_thread: Optional[threading.Thread] = None
+        self._fading: list[tuple[int, float]] = []  # 正在淡出的 (dec, 到期时间)
+        self._wf_cache: dict[tuple[str, int], list[float]] = {}
+        self._mic_muted_for_rec = False
+        self.mic_muted = False
         self._monitor = threading.Thread(target=self._monitor_loop, daemon=True, name="sd-monitor")
         self._monitor.start()
         self.refresh_devices()
@@ -89,8 +105,21 @@ class Engine:
             mic = cands[0] if cands else None
         return spk, mic
 
+    def _pick_extra_mics(self, primary: Optional[dict]) -> list[dict]:
+        """多虚拟麦：settings.mic_devices 中勾选的其他输出设备（去重、排除主麦与扬声器）。"""
+        s = self.lib.settings
+        plays = self.bass.playback_devices(self.devices)
+        out = []
+        seen = {(primary or {}).get("id", "").lower()}
+        for did in s.get("mic_devices") or []:
+            d = next((x for x in plays if x["id"].lower() == str(did).lower()), None)
+            if d and d["id"].lower() not in seen:
+                seen.add(d["id"].lower())
+                out.append(d)
+        return out
+
     def configure_outputs(self) -> dict:
-        """根据设置（重新）初始化扬声器/虚拟麦克风输出。返回实际使用的设备。"""
+        """根据设置（重新）初始化扬声器/虚拟麦克风（可多路）输出。返回实际使用的设备。"""
         with self.lock:
             spk, mic = self._pick_devices()
             want = {}
@@ -98,6 +127,8 @@ class Engine:
                 want["speakers"] = spk
             if mic:
                 want["mic"] = mic
+            for i, extra in enumerate(self._pick_extra_mics(mic), start=2):
+                want[f"mic{i}"] = extra
             # 释放不再需要的
             for name in list(self.outputs):
                 if name not in want or self.outputs[name].device != want[name]["index"]:
@@ -113,6 +144,7 @@ class Engine:
                     continue
                 split = self.bass.mix.BASS_Split_StreamCreate(self.mixer, BASS_STREAM_DECODE, None)
                 out = WasapiOutput(self.bass, dev["index"], split, 0)
+                out.measure = name == "speakers"
                 try:
                     out.init()
                     out.start()
@@ -126,17 +158,41 @@ class Engine:
                 "speakers": spk["name"] if spk else None,
                 "mic": mic["name"] if mic else None,
                 "mic_available": mic is not None,
+                "mics": [want[k]["name"] for k in want if k.startswith("mic")],
                 "devices": [{"id": d["id"], "name": d["name"], "default": d["default"]} for d in self.bass.playback_devices(self.devices)],
                 "all": self.devices,
             }
+
+    def _mic_gain(self) -> float:
+        s = self.lib.settings
+        boost = 10 ** (float(s.get("mic_boost_db", 0.0)) / 20.0)
+        return min(4.0, float(s.get("mic_volume", 1.0)) * boost)
 
     def apply_volumes(self) -> None:
         s = self.lib.settings
         if "speakers" in self.split:
             self.bass.set_volume(self.split["speakers"], float(s.get("speaker_volume", 1.0)))
-        if "mic" in self.split:
-            boost = 10 ** (float(s.get("mic_boost_db", 0.0)) / 20.0)
-            self.bass.set_volume(self.split["mic"], min(4.0, float(s.get("mic_volume", 1.0)) * boost))
+        if self._mic_muted_for_rec or self.mic_muted:
+            return
+        for name, split in self.split.items():
+            if name.startswith("mic"):
+                self.bass.set_volume(split, self._mic_gain())
+
+    def set_mic_muted(self, muted: bool) -> None:
+        """回环录音「只录系统声音」时临时屏蔽麦克风输出。"""
+        self._mic_muted_for_rec = muted
+        self._apply_mic_mute()
+
+    def set_user_mic_muted(self, muted: bool) -> None:
+        """用户手动静音麦克风输出（遥控端「麦克风」按钮），与录音屏蔽相互独立。"""
+        self.mic_muted = bool(muted)
+        self._apply_mic_mute()
+
+    def _apply_mic_mute(self) -> None:
+        muted = self._mic_muted_for_rec or self.mic_muted
+        for name, split in self.split.items():
+            if name.startswith("mic"):
+                self.bass.set_volume(split, 0.0 if muted else self._mic_gain())
 
     def set_speaker_volume(self, v: float) -> None:
         self.lib.settings["speaker_volume"] = max(0.0, min(1.0, v))
@@ -197,8 +253,8 @@ class Engine:
 
     def play_sound(self, sound: dict, mode: Optional[str] = None, by: str = "ui") -> None:
         """播放。mode: both|speakers|mic；by: ui|hotkey|remote。"""
-        mode = mode or self.lib.settings.get("play_mode", "both")
-        if mode == "mic" and "mic" not in self.outputs:
+        mode = mode or sound.get("playMode") or self.lib.settings.get("play_mode", "both")
+        if mode == "mic" and not any(k.startswith("mic") for k in self.outputs):
             mode = "speakers"
         path = self._playable_path(sound)
         if path is None:
@@ -224,8 +280,7 @@ class Engine:
             self.emit("error", {"message": f"文件不存在：{sound['path']}"})
             return
         with self.lock:
-            auto_stop = self.lib.settings.get("auto_stop_on_hotkey", True)
-            self.stop_internal(silent=True) if (by != "ui" or True) else None
+            self._fade_out_stop()
             try:
                 dec = self.bass.create_decoder(path)
             except BassError as exc:
@@ -235,9 +290,17 @@ class Engine:
             if mode != "speakers":
                 gain = self._norm_gain(sound)
                 self._refine_loudness(sound)
+            sv = sound.get("volume")
+            if isinstance(sv, (int, float)):
+                gain *= max(0.0, min(1.5, float(sv)))
             self.bass.set_volume(dec, gain)
             self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN)
+            fade_in = int(self.lib.settings.get("fade_in_ms", 0) or 0)
+            if fade_in > 0:
+                self.bass.set_volume(dec, 0.0)
+                self.bass.slide_volume(dec, gain, fade_in)
             self.dec = dec
+            self._dec_gain = gain
             self.current = sound
             self.current_mode = mode
             self.started_by = by
@@ -249,6 +312,7 @@ class Engine:
                 o.fed_bytes = 0
             sound["missing"] = False
             self.lib.bump_play(sound["id"])
+            self.lib.add_history(sound["id"])
             self._vas_pending = False
         self.emit("sound_started", {"sound": sound, "mode": mode, "by": by, "durationMs": self.duration_ms()})
         self.emit("state", self.state())
@@ -282,15 +346,54 @@ class Engine:
         except BassError:
             pass
 
-    def stop_internal(self, silent: bool = False) -> None:
-        with self.lock:
-            if self.dec:
+    def _fade_out_stop(self) -> None:
+        """带淡出地移除当前解码器（需持有 lock）。淡出期间旧声音与新声音短暂重叠，形成平滑过渡。"""
+        dec = self.dec
+        if not dec:
+            return
+        fo = int(self.lib.settings.get("fade_out_ms", 150) or 0)
+        if fo <= 0 or self.paused or self.status != "playing":
+            try:
+                self.bass.mix.BASS_Mixer_ChannelRemove(dec)
+                self.bass.free(dec)
+            except Exception:
+                pass
+        else:
+            try:
+                self.bass.slide_volume(dec, 0.0, fo)
+                self._fading.append((dec, time.time() + fo / 1000.0 + 0.05))
+            except Exception:
+                pass
+        self.dec = 0
+
+    def _reap_fading(self) -> None:
+        if not self._fading:
+            return
+        now = time.time()
+        keep = []
+        for dec, until in self._fading:
+            if now >= until:
                 try:
-                    self.bass.mix.BASS_Mixer_ChannelRemove(self.dec)
-                    self.bass.free(self.dec)
+                    self.bass.mix.BASS_Mixer_ChannelRemove(dec)
+                    self.bass.free(dec)
                 except Exception:
                     pass
-            self.dec = 0
+            else:
+                keep.append((dec, until))
+        self._fading = keep
+
+    def stop_internal(self, silent: bool = False, fade: bool = True) -> None:
+        with self.lock:
+            if self.dec:
+                if fade:
+                    self._fade_out_stop()
+                else:
+                    try:
+                        self.bass.mix.BASS_Mixer_ChannelRemove(self.dec)
+                        self.bass.free(self.dec)
+                    except Exception:
+                        pass
+                    self.dec = 0
             was_playing = self.status in ("playing", "paused")
             self.current = None
             self.status = "stopped"
@@ -300,6 +403,21 @@ class Engine:
 
     def stop(self, by: str = "ui") -> None:
         self.stop_internal()
+        self.emit("state", self.state())
+
+    def stop_all(self, by: str = "ui") -> None:
+        """立即停止，包括淡出中的与队列、任务流。"""
+        with self.lock:
+            for dec, _ in self._fading:
+                try:
+                    self.bass.mix.BASS_Mixer_ChannelRemove(dec)
+                    self.bass.free(dec)
+                except Exception:
+                    pass
+            self._fading = []
+        self.queue.clear()
+        self.workflow_stop()
+        self.stop_internal(fade=False)
         self.emit("state", self.state())
 
     def pause(self) -> None:
@@ -363,10 +481,9 @@ class Engine:
         return self.bass.get_length_s(self.dec) * 1000.0
 
     def level(self) -> float:
-        try:
-            return self.bass.channel_level(self.mixer)
-        except Exception:
-            return 0.0
+        """当前输出电平（取扬声器输出在 WASAPI 回调中测得的峰值）。"""
+        out = self.outputs.get("speakers") or (next(iter(self.outputs.values()), None))
+        return round(out.peak, 3) if out else 0.0
 
     def state(self) -> dict:
         cur = self.current
@@ -386,8 +503,120 @@ class Engine:
             "hotkeysEnabled": self.lib.settings.get("hotkeys_enabled", True),
             "autokeysEnabled": (self.lib.settings.get("autokeys") or {}).get("enabled", False),
             "recording": self.recording,
+            "micMuted": self.mic_muted,
+            "overlayMode": (self.lib.settings.get("ui") or {}).get("overlay_mode", "playing"),
+            "queue": [dict(self.lib.sound(i) or {"id": i, "title": "?"}) for i in self.queue],
+            "workflow": self.workflow,
             "outputs": {k: {"device": v.device} for k, v in self.outputs.items()},
         }
+
+    # ---------- 播放队列 ----------
+    def queue_add(self, sid: str, next: bool = False, mode: Optional[str] = None) -> dict:
+        s = self.lib.sound(sid)
+        if not s:
+            raise ValueError("声音不存在")
+        if next:
+            self.queue.insert(0, sid)
+        else:
+            if sid in self.queue:
+                self.queue.remove(sid)
+            self.queue.append(sid)
+        self._queue_mode = mode or self._queue_mode
+        self.emit("state", self.state())
+        return self.queue_state()
+
+    def queue_remove(self, sid: str) -> dict:
+        self.queue = [x for x in self.queue if x != sid]
+        self.emit("state", self.state())
+        return self.queue_state()
+
+    def queue_clear(self) -> dict:
+        self.queue.clear()
+        self.emit("state", self.state())
+        return self.queue_state()
+
+    def queue_state(self) -> dict:
+        return {"items": [dict(self.lib.sound(i) or {"id": i, "title": "?"}) for i in self.queue]}
+
+    # ---------- 任务流 ----------
+    def workflow_run(self, wid: str) -> dict:
+        wf = next((w for w in self.lib.workflows() if w["id"] == wid), None)
+        if not wf:
+            raise ValueError("任务流不存在")
+        if not wf.get("steps"):
+            raise ValueError("任务流没有步骤")
+        self._wf_token += 1
+        token = self._wf_token
+        self.workflow = {"id": wid, "name": wf.get("name", ""), "step": 0, "total": len(wf["steps"])}
+        threading.Thread(target=self._wf_loop, args=(wf, token), daemon=True, name="sd-workflow").start()
+        self.emit("state", self.state())
+        return dict(self.workflow)
+
+    def workflow_stop(self) -> None:
+        self._wf_token += 1
+        if self.workflow:
+            self.workflow = None
+            self.emit("workflow", {"running": False})
+            self.emit("state", self.state())
+
+    def _wf_loop(self, wf: dict, token: int) -> None:
+        steps = wf["steps"]
+        rounds = int(wf.get("repeat") or 0) + 1  # repeat = 额外重复次数
+        try:
+            for _ in range(rounds):
+                for i, st in enumerate(steps):
+                    if token != self._wf_token:
+                        return
+                    self.workflow = {"id": wf["id"], "name": wf.get("name", ""), "step": i, "total": len(steps)}
+                    self.emit("workflow", {"running": True, **self.workflow})
+                    s = self.lib.sound(st.get("soundId"))
+                    if s:
+                        self.play_sound(s, st.get("mode") or None, "workflow")
+                        # 等待播完（最多 10 分钟）
+                        t0 = time.time()
+                        while time.time() - t0 < 600:
+                            if token != self._wf_token:
+                                return
+                            if self.current is None or self.current.get("id") != s["id"] or self.status == "stopped":
+                                break
+                            time.sleep(0.05)
+                    delay = float(st.get("delayMs") or 0) / 1000.0
+                    if delay > 0:
+                        self.workflow["delayUntil"] = int(time.time() * 1000 + delay * 1000)
+                        self.emit("workflow", {"running": True, **self.workflow})
+                        t1 = time.time()
+                        while time.time() - t1 < delay:
+                            if token != self._wf_token:
+                                return
+                            time.sleep(0.05)
+        finally:
+            if token == self._wf_token:
+                self.workflow = None
+                self.emit("workflow", {"running": False})
+                self.emit("state", self.state())
+
+    # ---------- 悬停试听 ----------
+    def preview(self, sound: dict, seconds: float = 3.0) -> None:
+        """低音量预览前 N 秒：独立 BASS 输出，不经过主 mixer，不会进入麦克风。"""
+        self._preview_stop.set()
+        path = self._playable_path(sound)
+        if not path or not Path(path).exists():
+            return
+        self._preview_stop = threading.Event()
+        ev = self._preview_stop
+        vol = float(self.lib.settings.get("preview_volume", 0.35))
+
+        def run() -> None:
+            try:
+                self.bass.preview_play(path, seconds, vol, ev)
+            except Exception:
+                pass
+
+        self._preview_thread = threading.Thread(target=run, daemon=True, name="sd-preview")
+        self._preview_thread.start()
+
+    def preview_stop(self) -> None:
+        self._preview_stop.set()
 
     # ---------- 监控 ----------
     def _monitor_loop(self) -> None:
@@ -395,6 +624,8 @@ class Engine:
         while True:
             time.sleep(0.04)
             try:
+                with self.lock:
+                    self._reap_fading()
                 if self.dec and not self.paused:
                     active = self.bass.mix.BASS_Mixer_ChannelIsActive(self.dec)
                     if active == 0:
@@ -409,11 +640,20 @@ class Engine:
     def _on_ended(self) -> None:
         cur = self.current
         by = self.started_by
-        self.stop_internal()
+        self.stop_internal(fade=False)
         self.emit("sound_ended", {"sound": cur})
+        # 1) 播放队列优先
+        if self.queue:
+            sid = self.queue.pop(0)
+            nxt = self.lib.sound(sid)
+            if nxt:
+                self.play_sound(nxt, self._queue_mode, self._queue_by)
+                return
         if by == "hotkey" and self.lib.settings.get("auto_stop_on_hotkey", True):
             self.emit("state", self.state())
             return
+        if by == "workflow":
+            return  # 任务流自行控制节奏
         s = self.lib.settings
         if s.get("repeat") and cur:
             self.play_sound(cur, self.current_mode, by)
@@ -435,6 +675,11 @@ class Engine:
         return siblings[j] if 0 <= j < len(siblings) else None
 
     def next_sound(self) -> None:
+        if self.queue:
+            s = self.lib.sound(self.queue.pop(0))
+            if s:
+                self.play_sound(s, self._queue_mode, "ui")
+                return
         if self.current:
             nxt = self._neighbor(self.current, 1)
             if nxt:
@@ -500,6 +745,8 @@ class Engine:
             rec.start()
             self._recorder = rec
             self.recording = {"source": source, "startedAt": time.time(), "device": dev["name"], "peak": 0.0}
+            if source == "speakers" and self.lib.settings.get("recorder", {}).get("mute_mic_while_recording", True):
+                self.set_mic_muted(True)  # 只录系统声音：临时屏蔽麦克风输出，避免录到自己的声音
             self.emit("recording", self.recording)
             return self.recording
 
@@ -519,6 +766,8 @@ class Engine:
         if not rec:
             return None
         pcm, sr, ch = rec.stop()
+        if self._mic_muted_for_rec:
+            self.set_mic_muted(False)
         self.recording = None
         self.emit("recording", None)
         if discard or len(pcm) < 8:
@@ -659,9 +908,18 @@ class Engine:
             os.unlink(tmp)
         return {"path": out, "durationMs": len(arr) / ch / sr * 1000}
 
-    def waveform(self, path: str, points: int = 600) -> list[float]:
+    def waveform(self, path: str, points: int = 600, use_cache: bool = True) -> list[float]:
         import numpy as np
 
+        key = (path, points)
+        if use_cache:
+            try:
+                mtime = int(os.path.getmtime(path))
+                hit = self._wf_cache.get(key)
+                if hit and hit[0] == mtime:
+                    return hit[1]
+            except OSError:
+                pass
         pcm, sr, ch = self.bass.decode_all(path)
         arr = np.frombuffer(pcm, dtype=np.float32)
         if arr.size == 0:
@@ -671,7 +929,49 @@ class Engine:
         idx = np.linspace(0, len(mono), n + 1).astype(int)
         peaks = [float(mono[a:b].max()) if b > a else 0.0 for a, b in zip(idx[:-1], idx[1:])]
         m = max(peaks) or 1.0
-        return [round(p / m, 3) for p in peaks]
+        out = [round(p / m, 3) for p in peaks]
+        if use_cache:
+            try:
+                self._wf_cache[key] = (int(os.path.getmtime(path)), out)
+                if len(self._wf_cache) > 2000:
+                    self._wf_cache.pop(next(iter(self._wf_cache)))
+            except OSError:
+                pass
+        return out
+
+    def slice_to_sound(self, path: str, start_s: float, end_s: float, title: Optional[str] = None, fmt: str = "wav", category_id: Optional[str] = None) -> dict:
+        """一键切片：从长音频/视频中截取 [start, end] 秒另存为新声音并加入库。"""
+        import numpy as np
+
+        if end_s <= start_s:
+            raise ValueError("结束时间必须大于开始时间")
+        pcm, sr, ch = self.bass.decode_all(path)
+        a = int(max(0.0, start_s) * sr) * ch
+        b = int(end_s * sr) * ch
+        arr = np.frombuffer(pcm, dtype=np.float32)[a:b].copy()
+        if arr.size == 0:
+            raise ValueError("选区内没有音频")
+        base = title or (Path(path).stem + f"-切片{start_s:.1f}s")
+        out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        safe = re.sub(r'[\\/:*?"<>|]+', "_", base).strip() or "切片"
+        ext = fmt if fmt in ("wav", "mp3", "m4a", "ogg", "flac") else "wav"
+        out = out_dir / f"{safe}.{ext}"
+        i = 2
+        while out.exists():
+            out = out_dir / f"{safe}-{i}.{ext}"
+            i += 1
+        if ext == "wav":
+            media.save_wav(str(out), arr, sr, ch)
+        else:
+            tmp = str(out.with_suffix(".sd-tmp.wav"))
+            media.save_wav(tmp, arr, sr, ch)
+            media.encode_pcm(tmp, ext, str(out))
+            os.unlink(tmp)
+        dur = len(arr) / ch / sr * 1000
+        sound = self.lib.add_sound(str(out), category_id or self.lib.data.get("selected_category"), title=safe, duration_ms=dur, source="slice")
+        self.lib.save()
+        return {"path": str(out), "sound": sound, "durationMs": dur}
 
     def shutdown(self) -> None:
         try:

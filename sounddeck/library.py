@@ -18,6 +18,10 @@ DEFAULT_SETTINGS: dict = {
     "play_mode": "both",  # both | speakers | mic
     "speaker_device": None,  # WASAPI 设备 id；None = 系统默认
     "mic_device": None,  # 虚拟麦克风设备 id；None = 自动识别 CABLE Input / VB-Audio
+    "mic_devices": [],  # 额外的虚拟麦克风输出（多路），设备 id 列表
+    "fade_in_ms": 0,
+    "fade_out_ms": 150,
+    "preview_volume": 0.35,
     "speaker_volume": 1.0,
     "mic_volume": 1.0,
     "mic_boost_db": 0.0,
@@ -32,21 +36,34 @@ DEFAULT_SETTINGS: dict = {
     "hotkeys_enabled": True,
     "numpad": {"enabled": True, "modifier": "alt"},
     "index_hotkeys": {"enabled": False, "modifier": "ctrl+alt"},
-    "recorder": {"format": "m4a", "insert": "end", "normalize": True, "trim_silence": True, "max_seconds": 300, "dir": "", "source": "speakers"},
+    "recorder": {"format": "m4a", "insert": "end", "normalize": True, "trim_silence": True, "max_seconds": 300, "dir": "", "source": "speakers", "mute_mic_while_recording": True, "block_mic_during_playback": False},
     "autokeys": {"enabled": False, "rules": []},
     "remote": {"enabled": True, "port": 0, "token": ""},
     "autostart": False,
     "silent_start": True,
     "theme": "dark",
+    "watch_folders": True,
+    "density": "comfortable",
     "language": "zh",
     "tts": {"voice": "", "rate": 0, "pitch": 0, "volume": 100},
     "updates": {"check": True},
-    "ui": {"show_hotbar": True, "hotbar_rows": 2, "columns": ["index", "title", "duration", "hotkey", "playcount"]},
+    "market": {"freesound_key": ""},
+    "ui": {"show_hotbar": True, "hotbar_rows": 2, "columns": ["idx", "title", "wave", "duration", "hotkey", "playcount", "path"], "show_waveform": True, "wizard_done": False, "overlay_mode": "playing"},
 }
 
 
 def new_id() -> str:
     return uuid.uuid4().hex[:12]
+
+
+def pinyin_initials(text: str) -> str:
+    """取拼音首字母（按键精灵 → ajjl）；中文以外的字符原样保留（小写）。"""
+    try:
+        from pypinyin import lazy_pinyin, Style
+        parts = lazy_pinyin(text, style=Style.FIRST_LETTER, errors="default")
+        return "".join(parts).lower().replace(" ", "")
+    except Exception:
+        return ""
 
 
 def sanitize_filename(name: str) -> str:
@@ -87,6 +104,8 @@ class Library:
             "sounds": [],
             "folders": [],
             "hotbar": {"pages": [[]], "colors": {}, "hotkeys": [], "same_colors": True},
+            "workflows": [],  # 任务流：[{id,name,steps:[{soundId,delayMs}],repeat}]
+            "history": [],  # 播放历史：[{id, at}]
             "settings": json.loads(json.dumps(DEFAULT_SETTINGS)),
             "selected_category": "default",
         }
@@ -109,6 +128,19 @@ class Library:
                 raw.setdefault("sounds", [])
                 raw.setdefault("folders", [])
                 raw.setdefault("hotbar", empty["hotbar"])
+                raw.setdefault("workflows", [])
+                raw.setdefault("history", [])
+                # 兼容旧字段名（early beta 用 tags 表示列）
+                ui = raw.get("settings", {}).get("ui") or {}
+                # 旧版列配置迁移：index→idx，并默认显示波形列
+                cols = ui.get("columns")
+                if isinstance(cols, list):
+                    cols = [("idx" if c == "index" else c) for c in cols]
+                    if "wave" not in cols:
+                        cols.insert(2, "wave")
+                    ui["columns"] = cols
+                if "hotbar_rows" in ui and isinstance(ui.get("hotbar_rows"), list):
+                    ui["hotbar_rows"] = 2
                 raw["settings"] = self._merge_settings(raw.get("settings", {}))
                 self.data = raw
             except Exception:
@@ -263,9 +295,126 @@ class Library:
             "folderId": folder_id,
             "isVideo": p.suffix.lower() in VIDEO_EXTS,
             "missing": not p.exists(),
+            "tags": [],
+            "volume": None,  # None = 跟随全局；0.0–1.5 单独音量
+            "playMode": None,  # None = 跟随全局；"speakers" | "mic" | "both"
+            "voiceTrigger": "",  # 可选语音触发词
         }
+        entry["py"] = pinyin_initials(entry["title"])
         self.data["sounds"].append(entry)
         return entry
+
+    def set_sound_fields(self, sid: str, patch: dict) -> Optional[dict]:
+        """更新单个声音的可选属性（tags / volume / playMode / voiceTrigger）。"""
+        allowed = {"tags", "volume", "playMode", "voiceTrigger"}
+        s = self.sound(sid)
+        if not s:
+            return None
+        for k, v in patch.items():
+            if k in allowed:
+                s[k] = v
+        if "tags" in patch:
+            s["py"] = pinyin_initials(s["title"] + " " + " ".join(s.get("tags") or []))
+        return s
+
+    def add_history(self, sid: str) -> None:
+        self.data.setdefault("history", []).append({"id": sid, "at": int(time.time() * 1000)})
+        self.data["history"] = self.data["history"][-500:]
+
+    def stats(self) -> dict:
+        """统计面板数据：总播放次数、最常播放、按分类使用次数、最近 14 天趋势。"""
+        by_cat: dict[str, int] = {}
+        for s in self.data["sounds"]:
+            c = self.category(s.get("categoryId") or "")
+            by_cat[c["name"] if c else "未分类"] = by_cat.get(c["name"] if c else "未分类", 0) + int(s.get("playCount") or 0)
+        recent = [s for s in self.data["sounds"] if s.get("lastPlayedAt")]
+        recent.sort(key=lambda s: s["lastPlayedAt"] or 0, reverse=True)
+        now = int(time.time() * 1000)
+        days = []
+        for i in range(13, -1, -1):
+            start = now - (i + 1) * 86400000
+            cnt = sum(1 for h in self.data.get("history", []) if start <= h["at"] < start + 86400000)
+            days.append({"day": time.strftime("%m-%d", time.localtime((start + 86400000) / 1000)), "count": cnt})
+        unused = [s for s in self.data["sounds"] if not s.get("playCount")]
+        return {
+            "total": len(self.data["sounds"]),
+            "totalPlays": sum(int(s.get("playCount") or 0) for s in self.data["sounds"]),
+            "top": [{"id": s["id"], "title": s["title"], "count": s.get("playCount") or 0} for s in sorted(self.data["sounds"], key=lambda s: s.get("playCount") or 0, reverse=True)[:10]],
+            "byCategory": [{"name": k, "count": v} for k, v in sorted(by_cat.items(), key=lambda kv: kv[1], reverse=True)],
+            "recentDays": days,
+            "unused": [{"id": s["id"], "title": s["title"]} for s in unused[:50]],
+            "recent": [{"id": s["id"], "title": s["title"], "at": s.get("lastPlayedAt")} for s in recent[:10]],
+        }
+
+    # ---------- 任务流 ----------
+    def workflows(self) -> list[dict]:
+        return self.data.setdefault("workflows", [])
+
+    def workflow_save(self, wf: dict) -> dict:
+        wfs = self.workflows()
+        wid = wf.get("id") or new_id()
+        wf = dict(wf, id=wid)
+        wf.setdefault("name", "新任务流")
+        wf.setdefault("steps", [])
+        wf.setdefault("repeat", 0)
+        for i, st in enumerate(wf["steps"]):
+            st.setdefault("delayMs", 0)
+            if not self.sound(st.get("soundId")):
+                raise ValueError(f"第 {i + 1} 步的声音不存在")
+        idx = next((i for i, w in enumerate(wfs) if w["id"] == wid), None)
+        if idx is None:
+            wfs.append(wf)
+        else:
+            wfs[idx] = wf
+        return wf
+
+    def workflow_delete(self, wid: str) -> None:
+        self.data["workflows"] = [w for w in self.workflows() if w["id"] != wid]
+
+    # ---------- 配置迁移 ----------
+    def export_config(self) -> dict:
+        return {"app": "SoundDeck", "version": 2, "exportedAt": int(time.time() * 1000), "data": self.export()}
+
+    def import_config(self, payload: dict) -> dict:
+        data = payload.get("data") if isinstance(payload, dict) and "data" in payload else payload
+        if not isinstance(data, dict) or not isinstance(data.get("sounds"), list):
+            raise ValueError("不是有效的 SoundDeck 配置文件")
+        self._backup("import")
+        keep_path = {os.path.normcase(s["path"]) for s in self.data["sounds"]}
+        # 重新映射 id，避免与现有库冲突：导入为合并而非覆盖
+        remap: dict[str, str] = {}
+        src_sounds = data.get("sounds", [])
+        for s in src_sounds:
+            if os.path.normcase(s.get("path", "")) in keep_path:
+                remap[s["id"]] = next((e["id"] for e in self.data["sounds"] if os.path.normcase(e["path"]) == os.path.normcase(s["path"])), s["id"])
+                continue
+            old = s["id"]
+            s = dict(s)
+            s["id"] = new_id()
+            remap[old] = s["id"]
+            self.data["sounds"].append(s)
+        for c in data.get("categories", []):
+            if not any(x["name"] == c["name"] for x in self.data["categories"]):
+                self.add_category(c["name"], None, c.get("color"), c.get("icon", "folder"))
+        # 合并任务流/历史（按名字去重）
+        for wf in data.get("workflows", []):
+            if not any(w.get("name") == wf.get("name") for w in self.workflows()):
+                wf = json.loads(json.dumps(wf, ensure_ascii=False))
+                for st in wf.get("steps", []):
+                    st["soundId"] = remap.get(st["soundId"], st["soundId"])
+                self.workflows().append(wf)
+        for h in data.get("history", [])[:200]:
+            if h.get("id") in remap:
+                self.data.setdefault("history", []).append({"id": remap[h["id"]], "at": h.get("at")})
+        # 合并热键（按声音路径匹配）
+        for s in self.data["sounds"]:
+            ev = next((e for e in src_sounds if remap.get(e["id"]) == s["id"]), None)
+            if ev and ev.get("hotkey") and not s.get("hotkey"):
+                s["hotkey"] = ev["hotkey"]
+        # 设置：导入文件里的 settings 覆盖本地
+        if data.get("settings"):
+            self.data["settings"] = self._merge_settings(data["settings"])
+        return {"sounds": len(self.data["sounds"])}
 
     def remove_sound(self, sid: str) -> None:
         self.data["sounds"] = [s for s in self.data["sounds"] if s["id"] != sid]
@@ -326,6 +475,7 @@ class Library:
                 s["title"] = stem
         else:
             s["title"] = new_title
+            s["py"] = pinyin_initials(new_title + " " + " ".join(s.get("tags") or []))
         return s
 
     def bump_play(self, sid: str) -> None:
@@ -353,7 +503,20 @@ class Library:
         q = query.strip().lower()
         if len(q) < 2:
             return []
-        return [s for s in self.data["sounds"] if q in s["title"].lower() or q in (s.get("artist") or "").lower() or q in Path(s["path"]).name.lower()]
+        return [s for s in self.data["sounds"] if q in s["title"].lower() or q in (s.get("artist") or "").lower() or q in Path(s["path"]).name.lower() or q in (s.get("py") or "").lower() or any(q in t.lower() for t in (s.get("tags") or []))]
+
+    def ensure_py(self) -> int:
+        """为缺少拼音首字母字段的声音补齐（旧库升级时调用一次）。"""
+        n = 0
+        for s in self.data["sounds"]:
+            if not s.get("py"):
+                s["py"] = pinyin_initials(s["title"] + " " + " ".join(s.get("tags") or []))
+                n += 1
+            s.setdefault("tags", [])
+            s.setdefault("volume", None)
+            s.setdefault("playMode", None)
+            s.setdefault("voiceTrigger", "")
+        return n
 
     # ---------- 文件夹库 ----------
     def folders(self) -> list[dict]:

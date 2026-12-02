@@ -241,6 +241,8 @@ class Bass:
 
         self.mix.BASS_Mixer_StreamCreate.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
         self.mix.BASS_Mixer_StreamCreate.restype = ctypes.c_uint32
+        self.mix.BASS_Mixer_ChannelGetLevelEx.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.c_float), ctypes.c_float, ctypes.c_uint32]
+        self.mix.BASS_Mixer_ChannelGetLevelEx.restype = c_int
         self.mix.BASS_Mixer_StreamAddChannel.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
         self.mix.BASS_Mixer_StreamAddChannel.restype = c_int
         self.mix.BASS_Mixer_ChannelRemove.argtypes = [ctypes.c_uint32]
@@ -443,6 +445,48 @@ class Bass:
     def set_volume(self, h: int, v: float) -> None:
         self.bass.BASS_ChannelSetAttribute(h, BASS_ATTRIB_VOL, ctypes.c_float(max(0.0, v)))
 
+    def slide_volume(self, h: int, v: float, ms: float) -> None:
+        """在 ms 毫秒内把音量滑到 v（淡入淡出）。"""
+        self.bass.BASS_ChannelSlideAttribute.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_float, ctypes.c_ulong]
+        self.bass.BASS_ChannelSlideAttribute.restype = c_int
+        self.bass.BASS_ChannelSlideAttribute(h, BASS_ATTRIB_VOL, ctypes.c_float(max(0.0, v)), int(ms))
+
+    # ---------- 试听（独立线程/独立 BASS 设备上下文，不经过主 mixer，不会被送到麦克风） ----------
+    def preview_play(self, path: str, seconds: float, volume: float, stop: threading.Event, fade_ms: int = 120) -> None:
+        """在线程内调用：使用系统默认输出设备直接播放前 seconds 秒。"""
+        b = self.bass
+        if not getattr(self, "_preview_ready", False):
+            b.BASS_Init.restype = c_int
+            b.BASS_Init.argtypes = [c_int, ctypes.c_ulong, ctypes.c_ulong, c_void_p, c_void_p]
+            if not b.BASS_Init(-1, 48000, 0, 0, None):
+                raise BassError("初始化试听设备失败")
+            self._preview_ready = True
+        with open(path, "rb") as f:
+            data = f.read()
+        buf = ctypes.create_string_buffer(data, len(data))
+        flags = BASS_SAMPLE_FLOAT | BASS_STREAM_PRESCAN
+        h = b.BASS_StreamCreateFile(1, buf, 0, len(data), flags)
+        if not h:
+            raise BassError("试听解码失败")
+        b.BASS_ChannelSetAttribute(h, BASS_ATTRIB_VOL, ctypes.c_float(0.0))
+        b.BASS_ChannelPlay(h, True)
+        self.slide_volume(h, volume, fade_ms)
+        t0 = time.time()
+        try:
+            while time.time() - t0 < seconds and not stop.is_set():
+                if b.BASS_ChannelIsActive(h) == 0:
+                    break
+                time.sleep(0.03)
+            if not stop.is_set():
+                self.slide_volume(h, 0.0, 150)
+                time.sleep(0.16)
+        finally:
+            self._live_procs.pop(h, None)
+            try:
+                b.BASS_StreamFree(h)
+            except Exception:
+                pass
+
     def get_position_s(self, h: int) -> float:
         return self.bass.BASS_ChannelBytes2Seconds(h, self.bass.BASS_ChannelGetPosition(h, BASS_POS_BYTE))
 
@@ -470,6 +514,19 @@ class Bass:
         l = (v & 0xFFFF) / 32768.0
         r = ((v >> 16) & 0xFFFF) / 32768.0
         return max(abs(l), abs(r))
+
+    def source_level(self, source: int, mixer: int | None = None) -> float:
+        """取 mixer 中某个源通道的电平。
+        注意：不能对 DECODE mixer 调用 BASS_ChannelGetLevel（会消费数据导致播放加速），
+        必须用 BASS_Mixer_ChannelGetLevelEx —— 它从 mixer 已处理的数据中取电平，不消费。"""
+        m = mixer if mixer is not None else self.mixer
+        if not source or not m:
+            return 0.0
+        lvl = (ctypes.c_float * 2)()
+        ok = self.mix.BASS_Mixer_ChannelGetLevelEx(source, lvl, ctypes.c_float(0.02), 0)
+        if not ok:
+            return 0.0
+        return min(1.0, max(abs(lvl[0]), abs(lvl[1])))
 
     def __del__(self):  # 尽力释放
         try:
@@ -505,6 +562,8 @@ class WasapiOutput:
         self.initialized = False
         self.volume = 1.0
         self.fed_bytes = 0
+        self.peak = 0.0
+        self.measure = False  # 由引擎置 True：在回调里顺便计算电平
 
     def init(self) -> None:
         b = self.bass
@@ -542,6 +601,16 @@ class WasapiOutput:
         if n < length:
             addr = buffer if isinstance(buffer, int) else (buffer.value or 0)
             ctypes.memset(addr + max(n, 0), 0, length - max(n, 0))
+        if self.measure:
+            # 电平直接从送给设备的数据计算（不额外消费 mixer）
+            try:
+                import numpy as np
+
+                arr = np.frombuffer(ctypes.string_at(buffer, max(n, 0)), dtype=np.float32)
+                pk = float(np.abs(arr).max()) if arr.size else 0.0
+                self.peak = pk if pk > self.peak * 0.85 else self.peak * 0.85
+            except Exception:
+                pass
         return length
 
 
@@ -653,7 +722,7 @@ if __name__ == "__main__":  # 冒烟测试 + 双路播放
     targets = [spk] + ([cable] if cable else [])
     print("targets:", [t["name"] for t in targets])
 
-    mixer = b.mix.BASS_Mixer_StreamCreate(48000, 2, BASS_STREAM_DECODE)
+    mixer = b.mix.BASS_Mixer_StreamCreate(48000, 2, BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT)
     dec = b.create_decoder(str(tmp))
     b.mix.BASS_Mixer_StreamAddChannel(mixer, dec, BASS_MIXER_NORAMPIN)
     outs = []

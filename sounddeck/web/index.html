@@ -31,11 +31,15 @@
       <button class="pill" id="autokeyBtn" title="Auto Keys（自动按键说话）">自动键</button>
     </div>
     <div class="tools">
+      <button class="tb" id="btnQueue" title="播放队列 / 任务流">☰</button>
+      <button class="tb" id="btnStats" title="播放历史与统计">📊</button>
+      <button class="tb" id="btnOverlay" title="悬浮窗（播放时显示，不抢焦点）">▮▮</button>
       <button class="tb" id="btnRecord" title="录音器 (Ctrl+R)">⏺</button>
       <button class="tb" id="btnTts" title="文字转语音 (Ctrl+T)">💬</button>
       <button class="tb" id="btnConnect" title="手机遥控连接">▦</button>
       <button class="tb" id="btnSettings" title="设置">⚙</button>
       <button class="tb" id="btnTheme" title="切换深浅色">🌓</button>
+      <button class="tb" id="btnLang" title="中文 / English">中/EN</button>
     </div>
   </header>
 
@@ -59,15 +63,22 @@
           <button class="btn" id="btnAddFolder2">📂 添加文件夹库</button>
           <button class="btn ghost" id="btnScanAll" title="重新扫描所有文件夹库">🔄 扫描</button>
           <button class="btn ghost" id="btnImportSoundpad" title="读取正在运行的 Soundpad 分类并导入">⇩ 导入 Soundpad</button>
+          <button class="btn ghost" id="btnMarket" title="在线搜索并下载免费音效（Freesound）">🌐 音效库</button>
         </div>
         <div class="right">
-          <input id="search" class="search" placeholder="搜索（Ctrl+F）" />
+          <select class="select" id="sortSel" title="排序">
+            <option value="">默认顺序</option><option value="date">按添加日期</option><option value="duration">按时长</option><option value="count">按播放次数</option><option value="title">按名称</option><option value="last">按最近播放</option>
+          </select>
+          <button class="btn ghost" id="btnTagFilter" title="标签筛选">🏷 标签</button>
+          <button class="btn ghost" id="btnColumns" title="显示/隐藏列">☷ 列</button>
+          <input id="search" class="search" placeholder="搜索（Ctrl+F）· 支持拼音首字母" />
           <span class="summary" id="summary"></span>
         </div>
       </div>
+      <div class="tagbar" id="tagBar" style="display:none"></div>
       <div class="table-wrap">
         <table class="sounds" id="soundTable">
-          <thead><tr><th class="c-idx">#</th><th class="c-name">名称 <span class="hint">（F2 重命名 · 同步源文件）</span></th><th class="c-dur">时长</th><th class="c-hotkey">热键</th><th class="c-count">次数</th><th class="c-path">位置</th></tr></thead>
+          <thead><tr><th class="c-idx" data-col="idx">#</th><th class="c-name" data-col="title">名称 <span class="hint">（F2 重命名 · 同步源文件 · 按住 Ctrl 悬停试听）</span></th><th data-col="wave" class="c-wave">波形</th><th class="c-dur" data-col="duration">时长</th><th class="c-hotkey" data-col="hotkey">热键</th><th class="c-count" data-col="playcount">次数</th><th data-col="added" class="c-added">添加</th><th class="c-path" data-col="path">位置</th></tr></thead>
           <tbody id="soundRows"></tbody>
         </table>
         <div class="empty" id="emptyState">
@@ -103,6 +114,8 @@
 
 <!-- 右键菜单 -->
 <div class="ctx" id="ctx"></div>
+<!-- 队列 / 任务流抽屉 -->
+<div class="drawer" id="queueDrawer"><div class="drawer-h"><span id="qdTitle">播放队列</span><span class="spacer"></span><button class="mini" id="qdClear">清空</button><button class="mini" id="qdClose">✕</button></div><div class="drawer-b" id="qdBody"></div></div>
 <!-- Toast -->
 <div class="toasts" id="toasts"></div>
 <!-- 对话框 -->
