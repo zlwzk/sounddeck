@@ -211,6 +211,10 @@
     $("#summary").textContent = `${list.length} ${S.lang === "en" ? "sounds" : "个"} · ${S.lang === "en" ? "total" : "总时长"} ${fmt(total)}${videos ? ` · ${S.lang === "en" ? "videos" : "视频"} ${videos}` : ""}`;
     refreshPlayingRow();
     renderMiniWaves();
+    // 清掉已不存在的选中项并刷新批量操作栏
+    const alive = new Set(S.lib.sounds.map((s) => s.id));
+    S.selected.forEach((id) => { if (!alive.has(id)) S.selected.delete(id); });
+    renderBatchBar();
   }
   function miniWaveSvg(s, peaks) {
     const n = peaks.length, w = 96, h = 22;
@@ -285,6 +289,7 @@
     S.selected.add(id);
     $$("tr.selected").forEach((r) => r.classList.remove("selected"));
     S.selected.forEach((i) => $(`tr[data-id="${i}"]`)?.classList.add("selected"));
+    renderBatchBar();
     api("/api/select", "POST", { soundId: id }).catch(() => {});
   }
 
@@ -323,7 +328,18 @@
 
   function soundCtx(e, s) {
     const inHotbar = (S.lib.hotbar.pages || []).some((p) => p.includes(s.id));
-    showCtx(e.clientX, e.clientY, [
+    // 多选状态下右键：对「选中的这一批」操作（右键的行若不在选中集合里，则只操作它自己）
+    const multi = S.selected.has(s.id) && batchIds().length > 1 ? batchIds() : null;
+    const batch = multi ? [
+      { label: `── 对选中的 ${multi.length} 项 ──`, action: () => {} },
+      { label: "批量：加入队列", action: () => Promise.all(multi.map((id) => api(`/api/sounds/${id}/queue`, "POST", {}))).then(() => { S.drawer = true; $("#queueDrawer").classList.add("show"); renderDrawer(); }) },
+      { label: "批量：收藏", action: () => Promise.all(multi.map((id) => api(`/api/sounds/${id}`, "PATCH", { favorite: true }))).then(loadLibrary) },
+      { label: "批量：移到分类…", action: () => moveDialog(multi) },
+      { label: `批量：从列表移除（${multi.length} 个）`, danger: true, action: () => removeSounds(multi, false) },
+      { label: `批量：移除并回收站文件（${multi.length} 个）`, danger: true, action: () => removeSounds(multi, true) },
+      { sep: true },
+    ] : [];
+    showCtx(e.clientX, e.clientY, [...batch,
       { label: "播放（扬声器 + 麦克风）", key: "Enter", action: () => play(s, "both") },
       { label: "仅扬声器播放", action: () => play(s, "speakers") },
       { label: "仅麦克风播放", action: () => play(s, "mic") },
@@ -510,10 +526,60 @@
     };
   }
   async function removeSounds(ids, deleteFile) {
+    ids = [...new Set(ids)];
+    if (!ids.length) return;
     if (!confirm(deleteFile ? `移除 ${ids.length} 个声音并把源文件放入回收站？` : `从列表移除 ${ids.length} 个声音？（源文件保留）`)) return;
-    for (const id of ids) await api(`/api/sounds/${id}?delete_file=${deleteFile}`, "DELETE");
-    toast("已移除", `${ids.length} 个`, "ok");
+    try {
+      const r = await api("/api/sounds", "DELETE", { ids, delete_file: !!deleteFile });
+      S.selected.clear(); renderBatchBar();
+      toast("已移除", `${(r.removed || ids).length} 个`, "ok");
+    } catch (e) { toast("移除失败", e.message, "err"); }
   }
+  // ---------- 批量操作（Ctrl/Shift 多选后出现操作栏；右键菜单同样支持） ----------
+  function batchIds() { return [...S.selected].filter((id) => S.lib?.sounds.some((s) => s.id === id)); }
+  async function batchPatch(patch, label) {
+    const ids = batchIds(); if (!ids.length) return;
+    for (const id of ids) await api(`/api/sounds/${id}`, "PATCH", patch);
+    toast(label || "已更新", `${ids.length} 个`, "ok");
+  }
+  async function batchMove(cid) {
+    const ids = batchIds(); if (!ids.length) return;
+    for (const id of ids) await api(`/api/sounds/${id}`, "PATCH", { categoryId: cid });
+    S.selected.clear(); loadLibrary(); renderBatchBar();
+    toast("已移动", `${ids.length} 个 → ${(S.lib.categories.find((c) => c.id === cid) || {}).name || ""}`, "ok");
+  }
+  function moveDialog(ids) {
+    const cats = S.lib.categories || [];
+    const m = modal(`<div class="modal-h">移动 ${ids.length} 个声音到分类<span class="x tb">✕</span></div><div class="modal-b">
+      <div class="field"><label>目标分类</label><div class="v"><select class="select" id="mvCat" style="width:100%">${cats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div></div>
+      </div><div class="modal-f"><button class="btn" id="mvCancel">取消</button><button class="btn primary" id="mvOk">移动</button></div>`);
+    $("#mvCancel", m).onclick = closeModal;
+    $("#mvOk", m).onclick = () => { const v = $("#mvCat", m).value; closeModal(); batchMove(v); };
+  }
+  function renderBatchBar() {
+    const bar = $("#batchBar"); if (!bar) return;
+    const ids = batchIds();
+    if (ids.length < 2) { bar.classList.remove("show"); return; }
+    const cats = (S.lib?.categories || []).filter((c) => c.id !== "default" || true);
+    bar.innerHTML = `<span>已选 <b>${ids.length}</b> 项</span>
+      <select class="select" id="bbCat" title="移到分类">${cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
+      <button class="btn ghost" id="bbMove">移动到分类</button>
+      <button class="btn ghost" id="bbFav">收藏</button>
+      <button class="btn ghost" id="bbQueue">加入队列</button>
+      <button class="btn ghost" id="bbHotbar">加到热栏</button>
+      <button class="btn danger" id="bbDel">从列表移除</button>
+      <button class="btn danger" id="bbTrash">移除并回收站文件</button>
+      <button class="btn ghost" id="bbClear" title="取消选择 (Esc)">✕</button>`;
+    bar.classList.add("show");
+    $("#bbMove", bar).onclick = () => batchMove($("#bbCat", bar).value);
+    $("#bbFav", bar).onclick = () => batchPatch({ favorite: true }, "已收藏");
+    $("#bbQueue", bar).onclick = async () => { for (const id of batchIds()) await api(`/api/sounds/${id}/queue`, "POST", {}); S.drawer = true; $("#queueDrawer").classList.add("show"); renderDrawer(); toast("已加入队列", `${batchIds().length} 个`, "ok"); };
+    $("#bbHotbar", bar).onclick = async () => { for (const id of batchIds()) await api("/api/hotbar/add", "POST", { soundId: id, page: S.page }); loadLibrary(); toast("已加到热栏", "", "ok"); };
+    $("#bbDel", bar).onclick = () => removeSounds(batchIds(), false);
+    $("#bbTrash", bar).onclick = () => removeSounds(batchIds(), true);
+    $("#bbClear", bar).onclick = clearSelection;
+  }
+  function clearSelection() { S.selected.clear(); $$("tr.selected").forEach((r) => r.classList.remove("selected")); renderBatchBar(); }
   async function hotbarToggle(id, add) {
     if (add) { await api("/api/hotbar/add", "POST", { soundId: id, page: S.page }); } else { await api("/api/hotbar/remove", "POST", { soundId: id }); }
     loadLibrary();
@@ -788,7 +854,7 @@
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="section">SoundDeck ${"1.2.1"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="section">SoundDeck ${"1.2.2"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
@@ -938,9 +1004,11 @@
       if (e.key === "F2" && first) { e.preventDefault(); startRename($(`tr[data-id="${first.id}"]`)); }
       else if (e.key === "Enter" && first) { play(first); }
       else if (e.key === "Delete") { if (ids.length) removeSounds(ids, e.shiftKey); }
+      else if (e.key === "a" && e.ctrlKey) { e.preventDefault(); S.selected.clear(); currentList().forEach((s) => S.selected.add(s.id)); $$("tr[data-id]").forEach((r) => r.classList.add("selected")); renderBatchBar(); }
+      else if (e.key === "Escape" && S.selected.size) { clearSelection(); }
       else if (e.key === "f" && e.ctrlKey) { e.preventDefault(); $("#search").focus(); }
       else if (e.key === "h" && e.ctrlKey && first) { e.preventDefault(); hotkeyDialog(first); }
-      else if (e.key === "d" && e.ctrlKey && first) { e.preventDefault(); api(`/api/sounds/${first.id}`, "PATCH", { favorite: !first.favorite }); }
+      else if (e.key === "d" && e.ctrlKey && first) { e.preventDefault(); if (ids.length > 1) { const on = !first.favorite; Promise.all(ids.map((id) => api(`/api/sounds/${id}`, "PATCH", { favorite: on }))).then(loadLibrary); } else api(`/api/sounds/${first.id}`, "PATCH", { favorite: !first.favorite }); }
       else if (e.key === "e" && e.ctrlKey && first) { e.preventDefault(); api(`/api/sounds/${first.id}/reveal`, "POST", {}); }
       else if (e.key === "o" && e.ctrlKey && first) { e.preventDefault(); editorDialog(first); }
       else if (e.key === "r" && e.ctrlKey) { e.preventDefault(); recordDialog(); }

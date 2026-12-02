@@ -112,7 +112,7 @@ class Tray:
 
         def recent_items():
             rec = self.app.lib.recent(8)
-            return [pystray.MenuItem(s["title"][:30], (lambda *_, sid=s["id"]: _play(sid))) for s in rec] or [pystray.MenuItem("（暂无）", None)]
+            return tuple(pystray.MenuItem(s["title"][:30], (lambda *_, sid=s["id"]: _play(sid))) for s in rec) or (pystray.MenuItem("（暂无）", None),)
 
         items = [
             pystray.MenuItem("打开 SoundDeck", lambda *_: self.on_show(), default=True),
@@ -120,7 +120,8 @@ class Tray:
             pystray.MenuItem("停止全部", lambda *_: self.app.engine.stop_all()),
             pystray.MenuItem("随机播放", lambda *_: self.app.engine.play_random(self.app.lib.data.get("selected_category") or None)),
             pystray.MenuItem(lambda item: "静音麦克风" if not self.app.engine.mic_muted else "取消静音麦克风", lambda *_: self.app.handle_action("mic_mute")),
-            pystray.MenuItem(lambda item: "最近播放", None, menu=pystray.Menu(recent_items)),
+            # 子菜单：第二个参数必须是 Menu（可传可调用以实现动态刷新）；之前误用 menu= 关键字导致托盘线程崩溃、图标消失
+            pystray.MenuItem(lambda item: "最近播放", pystray.Menu(recent_items)),
         ]
         for label, fn in getattr(self, "extra_items", []) or []:
             items.append(pystray.MenuItem(label, lambda *_, fn=fn: fn()))

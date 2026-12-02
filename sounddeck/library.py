@@ -441,12 +441,25 @@ class Library:
         return {"sounds": len(self.data["sounds"])}
 
     def remove_sound(self, sid: str) -> None:
-        self.data["sounds"] = [s for s in self.data["sounds"] if s["id"] != sid]
+        self.remove_sounds([sid])
+
+    def remove_sounds(self, ids) -> list[str]:
+        """批量移除声音（一次完成，调用方只需广播一次 library_changed）。返回实际移除的 id。"""
+        ids = [i for i in dict.fromkeys(ids) if self.sound(i)]
+        if not ids:
+            return []
+        drop = set(ids)
+        self.data["sounds"] = [s for s in self.data["sounds"] if s["id"] not in drop]
         pages = self.data["hotbar"]["pages"]
         for page in pages:
-            page[:] = [x for x in page if (x.get("soundId") if isinstance(x, dict) else x) != sid]
-        self.data["hotbar"]["colors"].pop(sid, None)
-        self.data["hotbar"]["hotkeys"] = [h for h in self.data["hotbar"]["hotkeys"] if h.get("soundId") != sid]
+            page[:] = [x for x in page if (x.get("soundId") if isinstance(x, dict) else x) not in drop]
+        for sid in ids:
+            self.data["hotbar"]["colors"].pop(sid, None)
+        self.data["hotbar"]["hotkeys"] = [h for h in self.data["hotbar"]["hotkeys"] if h.get("soundId") not in drop]
+        # 播放历史里的条目一并清理，避免「最近播放」出现幽灵条目
+        if self.data.get("history"):
+            self.data["history"] = [h for h in self.data["history"] if h.get("id") not in drop]
+        return ids
 
     def move_sound(self, sid: str, category_id: str, index: Optional[int] = None) -> None:
         s = self.sound(sid)

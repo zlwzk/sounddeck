@@ -133,14 +133,22 @@ class BASS_WASAPI_INFO(ctypes.Structure):
 
 
 class BASS_CHANNELINFO(ctypes.Structure):
+    # 必须与 BASS 2.4.18 头文件完全一致（8 个字段，x64 下 40 字节）。
+    # 旧定义只有 6 个字段（24 字节），BASS_ChannelGetInfo 会多写 16 字节到 Python 堆上 → 随机崩溃。
     _fields_ = [
         ("freq", ctypes.c_uint32),
         ("chans", ctypes.c_uint32),
         ("flags", ctypes.c_uint32),
         ("ctype", ctypes.c_uint32),
-        ("resolution", ctypes.c_uint32),
+        ("origres", ctypes.c_uint32),
         ("plugin", ctypes.c_uint32),
+        ("sample", ctypes.c_uint32),
+        ("filename", c_char_p),
     ]
+    # 兼容旧代码：resolution 即 origres
+    @property
+    def resolution(self) -> int:
+        return self.origres
 
 
 FILECLOSEPROC = CFUNCTYPE(None, c_void_p)
@@ -174,18 +182,62 @@ class BassError(RuntimeError):
     pass
 
 
+class _LockedFn:
+    """单个 DLL 函数的加锁包装；argtypes/restype 等属性设置透传到真实函数对象。"""
+
+    def __init__(self, fn, lock: threading.RLock) -> None:
+        object.__setattr__(self, "_fn", fn)
+        object.__setattr__(self, "_lock", lock)
+
+    def __call__(self, *args, **kwargs):
+        with self._lock:
+            return self._fn(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._fn, name)
+
+    def __setattr__(self, name, value):
+        if name in ("_fn", "_lock"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._fn, name, value)
+
+
+class _LockedDll:
+    """给 DLL 加进程级串行锁：BASS 本身不是线程安全的，而本程序会在 asyncio 线程、监视线程、波形/编辑线程里同时调用它。
+    所有 Python 侧调用都经此代理串行执行；WASAPI 回调线程（相当于 BASS 的"播放线程"）必须直接用原始 DLL，不得取锁。"""
+
+    def __init__(self, dll, lock: threading.RLock) -> None:
+        object.__setattr__(self, "_dll", dll)
+        object.__setattr__(self, "_lock", lock)
+        object.__setattr__(self, "_cache", {})
+
+    def __getattr__(self, name):
+        cache = self._cache
+        if name in cache:
+            return cache[name]
+        attr = getattr(self._dll, name)
+        if not callable(attr):
+            return attr
+        fn = _LockedFn(attr, self._lock)
+        cache[name] = fn
+        return fn
+
+
 class Bass:
     """所有 BASS 相关 DLL 的统一入口（进程内单例）。"""
 
     def __init__(self) -> None:
-        self.bass = _load("bass.dll")
-        self.mix = _load("bassmix.dll")
-        self.enc = _load("bassenc.dll")
-        self.wasapi = _load("basswasapi.dll")
+        self._api = threading.RLock()  # 串行化所有 Python 侧 BASS 调用
+        self.bass = _LockedDll(_load("bass.dll"), self._api)
+        self.mix = _LockedDll(_load("bassmix.dll"), self._api)
+        self.enc = _LockedDll(_load("bassenc.dll"), self._api)
+        self.wasapi = _LockedDll(_load("basswasapi.dll"), self._api)
+        self.raw = self.bass._dll  # 原始 bass.dll（仅供原生回调线程使用）
         self.plugins: list[int] = []
         self._lock = threading.RLock()
         self._open_files: dict[int, object] = {}
-        self._live_procs: dict[int, BASS_FILEPROCS] = {}
+        self._live_procs: dict[tuple[str, int], object] = {}
         self._init()
 
     # ---------- 基础 ----------
@@ -230,6 +282,8 @@ class Bass:
         self.mix.BASS_Mixer_ChannelSetPosition.restype = c_int
         self.bass.BASS_ChannelSetAttribute.argtypes = [ctypes.c_uint32, ctypes.c_uint32, c_float]
         self.bass.BASS_ChannelGetAttribute.argtypes = [ctypes.c_uint32, ctypes.c_uint32, POINTER(c_float)]
+        self.bass.BASS_ChannelSlideAttribute.argtypes = [ctypes.c_uint32, ctypes.c_uint32, c_float, ctypes.c_ulong]
+        self.bass.BASS_ChannelSlideAttribute.restype = c_int
         self.bass.BASS_ChannelSetSync.argtypes = [
             ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint64,
             CFUNCTYPE(None, ctypes.c_uint32, ctypes.c_uint32, c_char_p, c_void_p), c_void_p,
@@ -371,9 +425,10 @@ class Bass:
     def create_decoder_mem(self, data: bytes, prescan: bool = True) -> int:
         flags = BASS_SAMPLE_FLOAT | BASS_STREAM_DECODE | (BASS_STREAM_PRESCAN if prescan else 0)
         buf = ctypes.create_string_buffer(data, len(data))
-        h = self.bass.BASS_StreamCreateFile(1, buf, 0, len(data), flags)
-        self.check(h, "加载音频")
-        self._live_procs[h] = buf  # 防止缓冲区被 GC
+        with self._api:
+            h = self.bass.BASS_StreamCreateFile(1, buf, 0, len(data), flags)
+            self.check(h, "加载音频")
+            self._live_procs[self._buf_key(h)] = buf  # 防止缓冲区被 GC（BASS 读取期间必须存活）
         return h
 
     def decode_all(self, path: str) -> tuple[bytes, int, int]:
@@ -441,37 +496,78 @@ class Bass:
             self.free(h)
 
     # ---------- 通用 ----------
-    def free(self, h: int) -> None:
+    def _buf_key(self, h: int, ctx: str = "main") -> tuple[str, int]:
+        """缓冲登记键 = (设备上下文, 句柄)。BASS 句柄按设备分配：主混音走"无声"设备，
+        试听走真实输出设备，两者句柄数值可能相同，只用句柄会互相误删缓冲 → BASS 读取已释放内存而崩溃。"""
+        return (ctx, h)
+
+    def free(self, h: int, ctx: str = "main") -> None:
         """释放流/采样，并释放其持有的内存缓冲。"""
-        try:
-            self.bass.BASS_StreamFree(h)
-        finally:
-            self._live_procs.pop(h, None)
+        # 必须先取出缓冲、再 BASS_StreamFree：BASS 会立刻复用句柄；若先 Free 再 pop，
+        # 可能误删另一线程刚用同一句柄登记的新缓冲，导致 BASS 读取已释放内存 → 随机崩溃。
+        if not h:
+            return
+        with self._api:
+            buf = self._live_procs.pop(self._buf_key(h, ctx), None)
+            try:
+                self.bass.BASS_StreamFree(h)
+            except Exception:
+                pass
+            del buf  # Free 返回后 BASS 不再读取，此时才允许回收
+
+    def release_mixer_source(self, mixer: int, dec: int) -> None:
+        """从 mixer 移除并释放一个源解码器（需持有 engine.lock 的调用方使用）。
+        若该句柄已不在"在册流"表里，说明它早已被释放、甚至被别的线程复用成了另一个流（例如波形解码），
+        此时绝不能再 Free —— 否则会释放别人的流并回收别人正在读取的内存缓冲，造成随机崩溃。"""
+        if not dec:
+            return
+        with self._api:
+            if self._buf_key(dec) not in self._live_procs:
+                return
+            try:
+                self.mix.BASS_Mixer_ChannelRemove(dec)
+            except Exception:
+                pass
+            self.free(dec)
 
     def set_volume(self, h: int, v: float) -> None:
         self.bass.BASS_ChannelSetAttribute(h, BASS_ATTRIB_VOL, ctypes.c_float(max(0.0, v)))
 
     def slide_volume(self, h: int, v: float, ms: float) -> None:
         """在 ms 毫秒内把音量滑到 v（淡入淡出）。"""
-        self.bass.BASS_ChannelSlideAttribute.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_float, ctypes.c_ulong]
-        self.bass.BASS_ChannelSlideAttribute.restype = c_int
         self.bass.BASS_ChannelSlideAttribute(h, BASS_ATTRIB_VOL, ctypes.c_float(max(0.0, v)), int(ms))
 
     # ---------- 试听（独立线程/独立 BASS 设备上下文，不经过主 mixer，不会被送到麦克风） ----------
     def preview_play(self, path: str, seconds: float, volume: float, stop: threading.Event, fade_ms: int = 120) -> None:
         """在线程内调用：使用系统默认输出设备直接播放前 seconds 秒。"""
         b = self.bass
-        if not getattr(self, "_preview_ready", False):
-            b.BASS_Init.restype = c_int
-            b.BASS_Init.argtypes = [c_int, ctypes.c_ulong, ctypes.c_ulong, c_void_p, c_void_p]
-            if not b.BASS_Init(-1, 48000, 0, 0, None):
-                raise BassError("初始化试听设备失败")
-            self._preview_ready = True
+        with self._api:
+            if not getattr(self, "_preview_ready", False):
+                b.BASS_Init.restype = c_int
+                b.BASS_Init.argtypes = [c_int, ctypes.c_ulong, ctypes.c_ulong, c_void_p, c_void_p]
+                if not b.BASS_Init(-1, 48000, 0, 0, None):
+                    raise BassError("初始化试听设备失败")
+                self._preview_dev = int(b.BASS_GetDevice())  # BASS_Init 只对调用线程生效
+                self._preview_ready = True
+            # 关键：BASS 的"当前设备"是按线程设置的，新线程默认回到设备 0（无声/主混音）。
+            # 不显式切到试听设备，流会建在主混音设备上：既放不出声，句柄还会与主解码器撞号而被误释放 → 崩溃。
+            b.BASS_SetDevice(self._preview_dev)
+        try:
+            self._preview_run(path, seconds, volume, stop, fade_ms)
+        finally:
+            with self._api:
+                b.BASS_SetDevice(0)
+
+    def _preview_run(self, path: str, seconds: float, volume: float, stop: threading.Event, fade_ms: int) -> None:
+        b = self.bass
         with open(path, "rb") as f:
             data = f.read()
         buf = ctypes.create_string_buffer(data, len(data))
         flags = BASS_SAMPLE_FLOAT | BASS_STREAM_PRESCAN
-        h = b.BASS_StreamCreateFile(1, buf, 0, len(data), flags)
+        with self._api:
+            h = b.BASS_StreamCreateFile(1, buf, 0, len(data), flags)
+            if h:
+                self._live_procs[self._buf_key(h, "preview")] = buf
         if not h:
             raise BassError("试听解码失败")
         b.BASS_ChannelSetAttribute(h, BASS_ATTRIB_VOL, ctypes.c_float(0.0))
@@ -487,11 +583,7 @@ class Bass:
                 self.slide_volume(h, 0.0, 150)
                 time.sleep(0.16)
         finally:
-            self._live_procs.pop(h, None)
-            try:
-                b.BASS_StreamFree(h)
-            except Exception:
-                pass
+            self.free(h, "preview")
 
     def get_position_s(self, h: int) -> float:
         return self.bass.BASS_ChannelBytes2Seconds(h, self.bass.BASS_ChannelGetPosition(h, BASS_POS_BYTE))
@@ -604,7 +696,8 @@ class WasapiOutput:
             self.initialized = False
 
     def _proc(self, buffer: c_void_p, length: c_dword, user: c_void_p) -> c_dword:
-        n = self.bass.bass.BASS_ChannelGetData(self.splitter, buffer, length)
+        # 原生回调线程：直接走原始 DLL，不取锁（否则与主线程的 BASS_WASAPI_Free 互相等待）
+        n = self.bass.raw.BASS_ChannelGetData(self.splitter, buffer, length)
         if n == -1:
             n = 0
         self.fed_bytes += length

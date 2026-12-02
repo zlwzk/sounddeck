@@ -148,6 +148,7 @@ class Engine:
         self._preview_thread: Optional[threading.Thread] = None
         self._fading: list[tuple[int, float]] = []  # 正在淡出的 (dec, 到期时间)
         self._wf_cache: dict[tuple[str, int], list[float]] = {}
+        self._wf_sem = threading.Semaphore(2)  # 并发波形解码上限：避免列表刷新时几十个线程同时解码
         self._mic_muted_for_rec = False
         self.mic_muted = False
         self._monitor = threading.Thread(target=self._monitor_loop, daemon=True, name="sd-monitor")
@@ -440,8 +441,7 @@ class Engine:
                         break
                     time.sleep(0.02)
                 self.bass.set_volume(spk, float(self.lib.settings.get("speaker_volume", 1.0))) if spk else None
-                self.bass.mix.BASS_Mixer_ChannelRemove(dec)
-                self.bass.free(dec)
+                self.bass.release_mixer_source(self.mixer, dec)
         except BassError:
             pass
 
@@ -452,11 +452,7 @@ class Engine:
             return
         fo = int(self.lib.settings.get("fade_out_ms", 150) or 0)
         if fo <= 0 or self.paused or self.status != "playing":
-            try:
-                self.bass.mix.BASS_Mixer_ChannelRemove(dec)
-                self.bass.free(dec)
-            except Exception:
-                pass
+            self.bass.release_mixer_source(self.mixer, dec)
         else:
             try:
                 self.bass.slide_volume(dec, 0.0, fo)
@@ -472,11 +468,7 @@ class Engine:
         keep = []
         for dec, until in self._fading:
             if now >= until:
-                try:
-                    self.bass.mix.BASS_Mixer_ChannelRemove(dec)
-                    self.bass.free(dec)
-                except Exception:
-                    pass
+                self.bass.release_mixer_source(self.mixer, dec)
             else:
                 keep.append((dec, until))
         self._fading = keep
@@ -487,12 +479,8 @@ class Engine:
                 if fade:
                     self._fade_out_stop()
                 else:
-                    try:
-                        self.bass.mix.BASS_Mixer_ChannelRemove(self.dec)
-                        self.bass.free(self.dec)
-                    except Exception:
-                        pass
-                    self.dec = 0
+                    dec, self.dec = self.dec, 0
+                    self.bass.release_mixer_source(self.mixer, dec)
             was_playing = self.status in ("playing", "paused")
             self.current = None
             self.status = "stopped"
@@ -508,16 +496,28 @@ class Engine:
         """立即停止，包括淡出中的与队列、任务流。"""
         with self.lock:
             for dec, _ in self._fading:
-                try:
-                    self.bass.mix.BASS_Mixer_ChannelRemove(dec)
-                    self.bass.free(dec)
-                except Exception:
-                    pass
+                self.bass.release_mixer_source(self.mixer, dec)
             self._fading = []
         self.queue.clear()
         self.workflow_stop()
         self.stop_internal(fade=False)
         self.emit("state", self.state())
+
+    def forget_sounds(self, ids) -> None:
+        """声音被删除后的联动清理：正在播放的立刻停止、从队列移除、清掉响度/波形缓存。"""
+        ids = set(ids)
+        if not ids:
+            return
+        cur = self.current or {}
+        if cur.get("id") in ids:
+            self.queue = [x for x in self.queue if x not in ids]
+            self.stop_internal(fade=False)
+            self.emit("state", self.state())
+        else:
+            self.queue = [x for x in self.queue if x not in ids]
+        # 缓存按路径键，直接整体清空（量小、重算便宜）
+        self._norm_cache.clear()
+        self._wf_cache.clear()
 
     def pause(self) -> None:
         with self.lock:
@@ -754,10 +754,11 @@ class Engine:
             try:
                 with self.lock:
                     self._reap_fading()
-                if self.dec and not self.paused:
-                    active = self.bass.mix.BASS_Mixer_ChannelIsActive(self.dec)
-                    if active == 0:
-                        self._on_ended()
+                    # 读 self.dec 与判活必须在锁内：否则可能拿到一个刚被播放线程释放、句柄已被复用的解码器
+                    dec = self.dec
+                    ended = bool(dec) and not self.paused and self.bass.mix.BASS_Mixer_ChannelIsActive(dec) == 0
+                if ended:
+                    self._on_ended()
                 now = time.time()
                 if now - last_emit > 0.1:
                     last_emit = now
@@ -1094,7 +1095,11 @@ class Engine:
                     return hit[1]
             except OSError:
                 pass
-        pcm, sr, ch = self.bass.decode_all(path)
+        with self._wf_sem:
+            try:
+                pcm, sr, ch = self.bass.decode_all(path)
+            except Exception:
+                return []
         arr = np.frombuffer(pcm, dtype=np.float32)
         if arr.size == 0:
             return []

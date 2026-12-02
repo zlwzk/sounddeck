@@ -217,6 +217,28 @@ for sid in (A["id"], B["id"], CUE["id"], p4["id"], p5["id"]):
     post(f"/api/sounds/{sid}", method="DELETE")
 for p in (f1, f2, f3, f4, f5):
     Path(p).unlink(missing_ok=True)
+print("9 批量删除 / 批量接口")
+bt = []
+for i in range(3):
+    pth = tmp / f"sd_batch_{i}.wav"; make_wav(pth, 0.3, 500 + i * 50)
+    bt.append(app.lib.add_sound(str(pth), title=f"sd_batch_{i}"))
+bids = [s["id"] for s in bt]
+app.lib.data.setdefault("history", []).append({"id": bids[0], "title": "x", "at": 1})
+r = post("/api/sounds", {"ids": bids + ["nope"], "delete_file": False}, method="DELETE")
+check("批量删除返回 3 个", len(r.get("removed", [])) == 3, str(r))
+check("批量删除后库中无残留", not any(app.lib.sound(i) for i in bids))
+check("历史幽灵条目被清理", not any(h.get("id") in bids for h in app.lib.data.get("history", [])))
+check("不删文件模式下源文件仍在", all(Path(s["path"]).exists() for s in bt))
+r2 = post("/api/sounds", {"ids": bids, "delete_file": True}, method="DELETE")
+check("重复删除幂等（removed 为空）", r2.get("removed") == [], str(r2))
+bad = post("/api/sounds", {"ids": []}, method="DELETE")
+check("空 ids 返回 400", bad.get("_status") == 400, str(bad))
+bt2 = app.lib.add_sound(str(tmp / "sd_batch_0.wav"), title="sd_batch_del")
+r3 = post(f"/api/sounds/{bt2['id']}?delete_file=true", method="DELETE")
+check("单条回收站删除仍可用", r3.get("ok") and not Path(bt2["path"]).exists(), str(r3))
+check("单条 404", post("/api/sounds/__none__", method="DELETE").get("_status") == 404)
+for p in (tmp / "sd_batch_1.wav", tmp / "sd_batch_2.wav"):
+    p.unlink(missing_ok=True)
 print(f"\nRESULT ok={ok} fail={fail}")
 sys.stdout.flush()
 os._exit(0 if fail == 0 else 1)

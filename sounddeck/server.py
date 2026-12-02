@@ -631,21 +631,41 @@ class App:
             self.lib.emit("library_changed", {"added": 1})
             return {"ok": True, "title": sound["title"], "path": str(out), "license": info.get("license")}
 
+        async def _delete_sounds(ids: list[str], delete_file: bool) -> dict:
+            """删除声音的统一实现：可选把源文件送回收站；正在播放/排队的立刻停止与移除；只广播一次。"""
+            sounds = [self.lib.sound(i) for i in ids]
+            sounds = [s for s in sounds if s]
+            if delete_file:
+                for s in sounds:
+                    try:
+                        from send2trash import send2trash  # type: ignore
+
+                        await asyncio.to_thread(send2trash, s["path"])
+                    except Exception:
+                        try:
+                            Path(s["path"]).unlink(missing_ok=True)
+                        except Exception:
+                            pass
+            removed = self.lib.remove_sounds([s["id"] for s in sounds])
+            if removed:
+                self.engine.forget_sounds(removed)
+                self.lib.emit("library_changed", {"removed": len(removed)})
+            return {"ok": True, "removed": removed}
+
+        @api.delete("/api/sounds")
+        async def delete_sounds(request: Request):
+            body = await request.json() if await request.body() else {}
+            ids = [str(i) for i in (body.get("ids") or []) if i]
+            if not ids:
+                raise HTTPException(400, "ids 不能为空")
+            return await _delete_sounds(ids, bool(body.get("delete_file", False)))
+
         @api.delete("/api/sounds/{sid}")
         async def delete_sound(sid: str, delete_file: bool = False):
-            s = self.lib.sound(sid)
-            if not s:
+            r = await _delete_sounds([sid], delete_file)
+            if not r["removed"]:
                 raise HTTPException(404)
-            if delete_file:
-                try:
-                    from send2trash import send2trash  # type: ignore
-
-                    await asyncio.to_thread(send2trash, s["path"])
-                except Exception:
-                    Path(s["path"]).unlink(missing_ok=True)
-            self.lib.remove_sound(sid)
-            self.lib.emit("library_changed", {})
-            return {"ok": True}
+            return r
 
         @api.post("/api/sounds/{sid}/play")
         async def play_sound(sid: str, request: Request):
@@ -1145,4 +1165,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
