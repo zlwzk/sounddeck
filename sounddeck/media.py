@@ -113,6 +113,10 @@ def encode_pcm(wav_path: str, fmt: str, out_path: str) -> str:
         cmd = ["-y", "-i", wav_path, "-codec:a", "libmp3lame", "-q:a", "2", out_path]
     elif fmt in ("m4a", "aac"):
         cmd = ["-y", "-i", wav_path, "-codec:a", "aac", "-b:a", "192k", out_path]
+    elif fmt == "flac":
+        cmd = ["-y", "-i", wav_path, "-codec:a", "flac", "-compression_level", "5", out_path]
+    elif fmt in ("ogg", "opus"):
+        cmd = ["-y", "-i", wav_path, "-codec:a", "libopus", "-b:a", "160k", out_path]
     else:
         raise ValueError(f"不支持的格式: {fmt}")
     _run(cmd, timeout=600)
@@ -128,12 +132,15 @@ def save_wav(path: str, pcm, sample_rate: int, channels: int) -> str:
     if arr.size % channels:
         arr = arr[: arr.size - arr.size % channels]
     arr = np.clip(arr, -1.0, 1.0)
-    pcm16 = (arr * 32767.0).astype("<i2")
+    # 24-bit PCM：编辑/录音/TTS 中间文件用 24 位，避免多次处理累计量化损失
+    pcm24 = (arr * 8388607.0).astype("<i4")
+    raw = pcm24.tobytes()
+    b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 4)[:, :3]
     with wave.open(path, "wb") as w:
         w.setnchannels(channels)
-        w.setsampwidth(2)
+        w.setsampwidth(3)
         w.setframerate(sample_rate)
-        w.writeframes(pcm16.tobytes())
+        w.writeframes(b.tobytes())
     return path
 
 
@@ -146,6 +153,11 @@ def read_wav(path: str) -> tuple["np.ndarray", int, int]:  # noqa: F821
         raw = w.readframes(n)
     if sw == 2:
         arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    elif sw == 3:
+        b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+        v = np.where(v & 0x800000, v - 0x1000000, v)
+        arr = v.astype(np.float32) / 8388608.0
     elif sw == 4:
         arr = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
     else:

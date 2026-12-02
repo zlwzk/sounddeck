@@ -505,7 +505,16 @@ def main(argv: list[str] | None = None) -> int:
         app.lib.save()
     except Exception:
         pass
-    return 0
+    # 先移除全局键盘/鼠标钩子，再直接退出：避免解释器收尾阶段钩子线程触发访问冲突
+    try:
+        import keyboard
+        import mouse
+
+        keyboard.unhook_all()
+        mouse.unhook_all()
+    except Exception:
+        pass
+    os._exit(0)
 
 
 if __name__ == "__main__":

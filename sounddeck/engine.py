@@ -13,6 +13,7 @@ from . import media
 from .bass import (
     BASS_MIXER_CHAN_PAUSE,
     BASS_MIXER_NORAMPIN,
+    BASS_MIXER_CHAN_REWIND,
     BASS_MIXER_END,
     BASS_POS_BYTE,
     BASS_STREAM_DECODE,
@@ -294,7 +295,7 @@ class Engine:
             if isinstance(sv, (int, float)):
                 gain *= max(0.0, min(1.5, float(sv)))
             self.bass.set_volume(dec, gain)
-            self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN)
+            self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN | BASS_MIXER_CHAN_REWIND)
             fade_in = int(self.lib.settings.get("fade_in_ms", 0) or 0)
             if fade_in > 0:
                 self.bass.set_volume(dec, 0.0)
@@ -308,6 +309,8 @@ class Engine:
             self.status = "playing"
             self._pause_offset_ms = 0.0
             self._pause_at_ms = 0.0
+            self._seek_pos_s = 0.0
+            self._seek_base_bytes = {}
             for o in self.outputs.values():
                 o.fed_bytes = 0
             sound["missing"] = False
@@ -330,7 +333,7 @@ class Engine:
             with self.lock:
                 dec = self.bass.create_decoder(p)
                 self.bass.set_volume(dec, 1.0)
-                self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN)
+                self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN | BASS_MIXER_CHAN_REWIND)
                 # 仅麦克风：临时静音扬声器分流
                 spk = self.split.get("speakers")
                 if spk:
@@ -453,15 +456,23 @@ class Engine:
     def seek(self, ms: float) -> None:
         with self.lock:
             if self.dec:
-                self.bass.set_position_s(self.dec, max(0.0, ms / 1000.0))
+                self._set_pos(max(0.0, ms / 1000.0))
         self.emit("state", self.state())
 
     def jump(self, ms: float) -> None:
         with self.lock:
             if self.dec:
                 pos = self.bass.get_position_s(self.dec) + ms / 1000.0
-                self.bass.set_position_s(self.dec, max(0.0, pos))
+                self._set_pos(max(0.0, pos))
         self.emit("state", self.state())
+
+    def _set_pos(self, pos_s: float) -> None:
+        """定位解码器（经 mixer，支持后退），并同步进度估算基线。"""
+        dur = self.bass.get_length_s(self.dec)
+        pos_s = min(pos_s, dur) if dur > 0 else pos_s
+        self.bass.mixer_set_position_s(self.dec, pos_s)
+        self._seek_pos_s = pos_s
+        self._seek_base_bytes = {k: o.fed_bytes for k, o in self.outputs.items()}
 
     def _pos_channel(self) -> int:
         """以扬声器分流（实际听到的位置）为准，其次麦克风分流，最后解码器。"""
@@ -471,7 +482,8 @@ class Engine:
         """按实际推送到 WASAPI 的字节数估算（48k / 2ch / float32），扣除设备缓冲延迟。"""
         out = self.outputs.get("speakers") or self.outputs.get("mic")
         if out is not None and self.dec:
-            played = out.fed_bytes / (48000 * 2 * 4) - 0.1
+            fed = out.fed_bytes - self._seek_base_bytes.get("speakers" if "speakers" in self.outputs else "mic", 0)
+            played = self._seek_pos_s + fed / (48000 * 2 * 4) - 0.1
             return max(0.0, played) * 1000.0
         return 0.0
 

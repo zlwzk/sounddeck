@@ -951,6 +951,11 @@
     else if (h === "market") setTimeout(marketDialog, 200);
     else if (h === "wizard") setTimeout(wizard, 200);
     else if (h === "queue") setTimeout(() => { S.drawer = true; $("#queueDrawer").classList.add("show"); renderDrawer(); }, 200);
+    else if (h === "editor") setTimeout(() => editorDialog(S.lib.sounds.find((x) => !x.missing) || S.lib.sounds[0]), 200);
+    else if (h === "props") setTimeout(() => soundPropsDialog(S.lib.sounds[0]), 200);
+    else if (h === "wf") setTimeout(() => workflowDialog(), 200);
+    else if (h === "columns") setTimeout(columnDialog, 200);
+    else if (h === "tags") setTimeout(() => tagDialog(S.lib.sounds[0]), 200);
   }
   init();
 })();

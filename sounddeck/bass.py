@@ -82,6 +82,7 @@ BASS_WASAPI_TYPE_COUNT = 9
 BASS_MIXER_CHAN_BUFFER = 0x2000
 BASS_MIXER_CHAN_PAUSE = 0x8000
 BASS_MIXER_END = 0x10000
+BASS_MIXER_CHAN_REWIND = 0x10000  # 允许对 mixer 源向后定位（进度条拖回）
 BASS_MIXER_NORAMPIN = 0x1000
 BASS_SPLIT_SLAVE = 0x1000
 BASS_MIXER_LIMIT = 0x4000000  # 防止 mixer 超过设备可接受的处理量
@@ -219,9 +220,14 @@ class Bass:
         self.bass.BASS_ChannelGetData.restype = ctypes.c_int
         self.bass.BASS_ChannelBytes2Seconds.restype = c_double
         self.bass.BASS_ChannelSeconds2Bytes.restype = ctypes.c_uint64
+        self.bass.BASS_ChannelSeconds2Bytes.argtypes = [ctypes.c_uint32, c_double]
+        self.bass.BASS_ChannelBytes2Seconds.argtypes = [ctypes.c_uint32, ctypes.c_uint64]
         self.bass.BASS_ChannelGetLength.restype = ctypes.c_uint64
         self.bass.BASS_ChannelGetPosition.restype = ctypes.c_uint64
+        self.bass.BASS_ChannelSetPosition.argtypes = [ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint32]
         self.bass.BASS_ChannelSetPosition.restype = c_int
+        self.mix.BASS_Mixer_ChannelSetPosition.argtypes = [ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint32]
+        self.mix.BASS_Mixer_ChannelSetPosition.restype = c_int
         self.bass.BASS_ChannelSetAttribute.argtypes = [ctypes.c_uint32, ctypes.c_uint32, c_float]
         self.bass.BASS_ChannelGetAttribute.argtypes = [ctypes.c_uint32, ctypes.c_uint32, POINTER(c_float)]
         self.bass.BASS_ChannelSetSync.argtypes = [
@@ -492,6 +498,10 @@ class Bass:
 
     def set_position_s(self, h: int, pos: float) -> bool:
         return bool(self.bass.BASS_ChannelSetPosition(h, int(self.bass.BASS_ChannelSeconds2Bytes(h, pos)), BASS_POS_BYTE))
+
+    def mixer_set_position_s(self, h: int, pos: float) -> bool:
+        """对已加入 mixer 的解码源定位（源需带 BASS_MIXER_REWIND 才能后退）。"""
+        return bool(self.mix.BASS_Mixer_ChannelSetPosition(h, int(self.bass.BASS_ChannelSeconds2Bytes(h, pos)), BASS_POS_BYTE))
 
     def get_length_s(self, h: int) -> float:
         return self.bass.BASS_ChannelBytes2Seconds(h, self.bass.BASS_ChannelGetLength(h, BASS_POS_BYTE))

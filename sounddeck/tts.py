@@ -8,7 +8,27 @@ from pathlib import Path
 from typing import Optional
 
 
+def _coinit() -> None:
+    """在工作线程里初始化 COM（STA）。comtypes.client 没有 CoInitialize，必须用 comtypes.CoInitialize。"""
+    try:
+        import comtypes
+
+        comtypes.CoInitialize()
+    except Exception:
+        pass
+
+
+def _couninit() -> None:
+    try:
+        import comtypes
+
+        comtypes.CoUninitialize()
+    except Exception:
+        pass
+
+
 def list_voices() -> list[dict]:
+    _coinit()
     try:
         import comtypes.client
 
@@ -28,6 +48,8 @@ def list_voices() -> list[dict]:
         return out
     except Exception as exc:  # COM 需要在 STA 线程里初始化
         return [{"error": str(exc)}]
+    finally:
+        _couninit()
 
 
 def _lang_name(hex: str) -> str:
@@ -47,10 +69,10 @@ def synth(text: str, out_wav: str, voice_name: str = "", rate: int = 0, pitch: i
     result: dict = {}
 
     def work() -> None:
+        _coinit()
         try:
             import comtypes.client
 
-            comtypes.client.CoInitialize() if hasattr(comtypes.client, "CoInitialize") else None
             voice = comtypes.client.CreateObject("SAPI.SpVoice")
             if voice_name:
                 for tok in voice.GetVoices():
@@ -76,6 +98,8 @@ def synth(text: str, out_wav: str, voice_name: str = "", rate: int = 0, pitch: i
             result["ok"] = out_wav
         except Exception as exc:
             result["error"] = str(exc)
+        finally:
+            _couninit()
 
     t = threading.Thread(target=work, daemon=True)
     t.start()
