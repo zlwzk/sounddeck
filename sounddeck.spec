@@ -1,20 +1,21 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 """SoundDeck PyInstaller 配置：单文件 exe（无控制台），内含 Web UI、BASS 运行库、ffmpeg 与图标。"""
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, collect_submodules
 
 block_cipher = None
 
 datas = [
     ("sounddeck/web", "sounddeck/web"),
     ("sounddeck/lib/bass", "sounddeck/lib/bass"),
-    ("assets", "assets"),
+    ("assets", "assets"),  # 图标等静态资源；语音模型放在工程 models\，不在此目录
 ]
 datas += collect_data_files("qrcode")
 datas += collect_data_files("pypinyin")
 _datas, _bins, _hidden = collect_all("imageio_ffmpeg")
 datas += _datas
-binaries = _bins
+binaries = _bins + collect_dynamic_libs("vosk") + collect_dynamic_libs("sounddevice")
 
 hiddenimports = [
     "uvicorn.logging",
@@ -47,6 +48,9 @@ hiddenimports = [
     "mutagen",
     "pypinyin",
     "qrcode",
+    "vosk",
+    "sounddevice",
+    "send2trash",
 ] + _hidden + collect_submodules("sounddeck")
 
 a = Analysis(
@@ -101,4 +105,9 @@ exe_dir = EXE(
     disable_windowed_traceback=False,
     icon="assets/icon.ico",
 )
-coll = COLLECT(exe_dir, a.binaries, a.zipfiles, a.datas, strip=False, upx=False, name="SoundDeck")
+# 目录版额外携带离线语音模型（约 65MB），用户装完即可用；绿色单文件版首次使用时自动下载
+# 语音模型（models\vosk-model-small-cn-0.22）不进 _internal：目录版打包后复制到 exe 旁 models\，单文件版首次开启时自动下载
+_model_extra = []
+# 模型目录由打包后脚本复制到 dist\SoundDeck\models（exe 旁），voice.py 会优先在这里查找
+_model_extra = []
+coll = COLLECT(exe_dir, a.binaries, a.zipfiles, a.datas, *_model_extra, strip=False, upx=False, name="SoundDeck")

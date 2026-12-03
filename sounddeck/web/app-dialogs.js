@@ -120,6 +120,17 @@
     $("#hkCancel", m).onclick = closeModal;
   }
 
+  async function voiceTriggerDialog(s) {
+    const en = S.lang === "en";
+    const m = modal(`<div class="modal-h">${en ? "Voice trigger" : "语音触发词"}<span class="x tb">✕</span></div><div class="modal-b">
+      <div class="note">${en ? `Speak this phrase to play “${esc(s.title)}”. Use short, distinctive words; separate alternatives with commas.` : `说出触发词即播放「${esc(s.title)}」。建议 2～4 个字、不易误触发；多个词用逗号分隔。需先在 设置 → 语音触发 中开启。`}</div>
+      <div class="field"><label>${en ? "Trigger phrase(s)" : "触发词"}</label><div class="v"><input type="text" id="vtInp" value="${esc(s.voiceTrigger || "")}" placeholder="${en ? "e.g. 鼓掌, applause" : "例如：鼓掌，掌声"}"></div></div>
+      <div class="modal-f"><button class="btn danger" id="vtClear">${en ? "Clear" : "清除"}</button><button class="btn primary" id="vtSave">${en ? "Save" : "保存"}</button></div>`, "sm");
+    $("#vtSave", m).onclick = async () => { try { await api(`/api/sounds/${s.id}`, "PATCH", { voiceTrigger: $("#vtInp", m).value.trim() }); toast(en ? "Saved" : "已保存", "", "ok"); closeModal(); } catch (e) { toast(en ? "Failed" : "保存失败", e.message, "err"); } };
+    $("#vtClear", m).onclick = async () => { await api(`/api/sounds/${s.id}`, "PATCH", { voiceTrigger: "" }); closeModal(); };
+    setTimeout(() => $("#vtInp", m)?.focus(), 50);
+  }
+
   // ---------- 添加文件夹库 ----------
   const pickerError = async () => { try { const e = await window.pywebview?.api?.last_error?.(); if (e) toast(T("无法打开文件对话框"), e, "err"); return !!e; } catch { return false; } };
   async function pickFolder() {

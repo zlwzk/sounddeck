@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import media, logs
+from .voice import VoiceTrigger, download_model
 from .engine import Engine
 from .hotkeys import SPECIAL_ACTIONS, capture_next_hotkey
 from .library import Library, fmt_duration, hotkey_label
@@ -93,6 +94,7 @@ class App:
             return resp
         self.hotkeys = None
         self.overlay = None  # 由 app.py 注入（悬浮窗控制器）
+        self.voice = VoiceTrigger(self)
         self._queue: asyncio.Queue = None
         self._build_routes()
         self.engine.on_event(self._on_engine_event)
@@ -191,6 +193,8 @@ class App:
             except OSError:
                 time.sleep(0.05)
         self.engine.configure_outputs()
+        if self.voice.enabled():
+            threading.Thread(target=self.voice.apply, daemon=True, name="sd-voice-start").start()  # 首次可能需下载模型，不阻塞启动
         from .hotkeys import HotkeyManager
 
         self.hotkeys = HotkeyManager(self.lib, self.engine, self.handle_action, lambda: self._broadcast("hotkeys", {"enabled": self.hotkeys.enabled}))
@@ -453,6 +457,45 @@ class App:
         async def record_devices():
             self.engine.refresh_devices()
             return [d for d in self.engine.devices if d["is_input"] and d["enabled"]]
+
+        # ---------- 语音识别触发 ----------
+        @api.get("/api/voice/status")
+        async def voice_status():
+            return await asyncio.to_thread(self.voice.state)
+
+        @api.post("/api/voice/enable")
+        async def voice_enable(request: Request):
+            body = await request.json() if await request.body() else {}
+            return self.voice.set_enabled(bool(body.get("enabled")))
+
+        @api.post("/api/voice/config")
+        async def voice_config(request: Request):
+            body = await request.json() if await request.body() else {}
+            c = self.voice.cfg()
+            if "device" in body:
+                c["device"] = body["device"] or None
+            if "mode" in body:
+                c["mode"] = body["mode"]
+            if "cooldown" in body:
+                c["cooldown"] = max(0.5, min(30, float(body["cooldown"] or 2)))
+            self.lib.save()
+            if self.voice.enabled():
+                await asyncio.to_thread(self.voice.restart)
+            return self.voice.state()
+
+        @api.post("/api/voice/model/download")
+        async def voice_model_download():
+            def _dl():
+                try:
+                    download_model(lambda p: setattr(self.voice, "download_progress", p))
+                except Exception as exc:
+                    logs.error("语音模型下载失败", exc)
+                    raise HTTPException(500, f"下载失败：{exc}")
+
+            await asyncio.to_thread(_dl)
+            if self.voice.enabled():
+                self.voice.apply()
+            return self.voice.state()
 
         @api.post("/api/categories")
         async def add_category(request: Request):
@@ -1471,4 +1514,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"

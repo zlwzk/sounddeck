@@ -37,6 +37,7 @@
       { label: "导出为声音包…", action: async () => { const target = window.pywebview?.api?.pick_save ? await window.pywebview.api.pick_save(s.title + ".sdpack") : prompt("保存为（.sdpack）：", s.title + ".sdpack"); if (!target) return; try { const r = await api("/api/packs/export", "POST", { ids: [s.id], path: target }); toast("已导出声音包", r.path, "ok"); } catch (e) { toast("导出失败", e.message, "err"); } } },
       { label: "设置热键…", key: "Ctrl+H", action: () => hotkeyDialog(s) },
       { label: "清除热键", action: s.hotkey ? () => api(`/api/sounds/${s.id}`, "PATCH", { hotkey: null }) : null },
+      { label: T("语音触发词…"), action: () => voiceTriggerDialog(s) },
       { sep: true },
       { label: inHotbar ? T("从热栏移除") : T("添加到热栏"), action: () => hotbarToggle(s.id, !inHotbar) },
       { label: T("下一首播放"), action: () => api(`/api/sounds/${s.id}/queue`, "POST", { next: true }).then(renderDrawer) },

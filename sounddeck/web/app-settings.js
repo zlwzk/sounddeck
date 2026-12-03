@@ -1,10 +1,44 @@
 /* SoundDeck UI · settings 模块（由 app.js 拆分，按 index.html 顺序加载，共享全局作用域） */
   // ---------- 设置 ----------
+  // ---------- 语音触发面板 ----------
+  let voiceTimer = null;
+  function renderVoiceLive(data) {
+    if (data.text && $("#v_text")) $("#v_text").textContent = data.text;
+    if (data.hit && $("#v_hit")) { $("#v_hit").textContent = `→ 已播放「${data.hit.title}」`; setTimeout(() => { if ($("#v_hit")) $("#v_hit").textContent = ""; }, 3000); }
+    if (data.status === "error" && $("#v_status")) $("#v_status").textContent = "状态：错误 — " + (data.error || "");
+  }
+  async function bindVoice() {
+    const m = $("#modal") || document;
+    const en = S.lang === "en";
+    const paint = (v) => {
+      if (!$("#v_enable", m)) return;
+      $("#v_enable", m).classList.toggle("on", !!v.enabled);
+      const sel = $("#v_device", m); sel.innerHTML = `<option value="">${en ? "System default" : "跟随系统默认"}</option>` + (v.devices || []).map((d) => `<option value="${esc(d.name)}" ${v.device === d.name ? "selected" : ""}>${esc(d.name)}${d.default ? (en ? " (default)" : "（默认）") : ""}</option>`).join("");
+      if (v.mode) $("#v_mode", m).value = v.mode;
+      if (v.cooldown != null) $("#v_cool", m).value = v.cooldown;
+      const stMap = { off: en ? "Off" : "已关闭", starting: en ? "Starting…" : "正在加载模型…", listening: en ? "Listening" : "正在监听", error: en ? "Error" : "错误", downloading: en ? "Downloading model…" : "正在下载模型…" };
+      if ($("#v_status", m)) $("#v_status", m).textContent = (en ? "Status: " : "状态：") + (stMap[v.status] || v.status) + (v.error ? " — " + v.error : "");
+      if (v.lastText && $("#v_text", m)) $("#v_text", m).textContent = v.lastText;
+      $("#v_model", m).textContent = v.model.found ? (en ? "Model ready (offline)" : "模型已就绪（离线可用）") : (en ? "Model not installed" : "模型未安装");
+      $("#v_dl", m).style.display = v.model.found || v.status === "downloading" ? "none" : "";
+      $("#v_bar", m).style.display = v.status === "downloading" ? "" : "none";
+      if (v.status === "downloading") $("#v_prog", m).style.width = (v.model.downloadProgress || 0) + "%";
+      $("#v_triggers", m).innerHTML = (v.triggers || []).length ? `<div class="section">${en ? "Sounds with trigger phrases" : "已设置触发词的声音"}</div>` + v.triggers.map((t) => `<div class="hbar"><span class="n">${esc(t.title)}</span><span class="c" style="min-width:auto;padding:0 8px">${esc(t.trigger)}</span></div>`).join("") : "";
+    };
+    try { paint(await api("/api/voice/status")); } catch (e) { if ($("#v_status", m)) $("#v_status", m).textContent = e.message; }
+    clearInterval(voiceTimer); voiceTimer = setInterval(async () => { if (!$("#v_enable", m)) { clearInterval(voiceTimer); return; } try { paint(await api("/api/voice/status")); } catch {} }, 4000);
+    $("#v_enable", m).onclick = async () => { const next = !$("#v_enable", m).classList.contains("on"); $("#v_enable", m).classList.toggle("on", next); try { paint(await api("/api/voice/enable", "POST", { enabled: next })); toast(en ? (next ? "Voice trigger on" : "Voice trigger off") : (next ? "语音触发已开启" : "语音触发已关闭"), "", "ok"); } catch (e) { toast(en ? "Failed" : "操作失败", e.message, "err"); } };
+    $("#v_device", m).onchange = (e) => api("/api/voice/config", "POST", { device: e.target.value }).then(paint).catch((err) => toast(en ? "Failed" : "设置失败", err.message, "err"));
+    $("#v_mode", m).onchange = (e) => api("/api/voice/config", "POST", { mode: e.target.value }).then(paint).catch(() => {});
+    $("#v_cool", m).onchange = (e) => api("/api/voice/config", "POST", { cooldown: +e.target.value || 2 }).then(paint).catch(() => {});
+    $("#v_dl", m).onclick = async () => { const b = $("#v_dl", m); b.disabled = true; if ($("#v_status", m)) $("#v_status", m).textContent = en ? "Status: Downloading model…" : "状态：正在下载模型…"; $("#v_bar", m).style.display = ""; const tick = setInterval(async () => { try { const v = await api("/api/voice/status"); $("#v_prog", m).style.width = (v.model.downloadProgress || 0) + "%"; } catch {} }, 800); try { paint(await api("/api/voice/model/download", "POST", {})); toast(en ? "Model downloaded" : "模型下载完成", "", "ok"); } catch (e) { toast(en ? "Download failed" : "下载失败", e.message, "err"); } clearInterval(tick); b.disabled = false; };
+  }
+
   async function settingsDialog(tab = "audio") {
     const L = S.lib, st = L.settings;
     const [dev, recs] = await Promise.all([api("/api/devices"), api("/api/record-devices").catch(() => [])]);
     const opt = (list, cur, key = "id", name = "name") => list.map((d) => `<option value="${esc(d[key])}" ${d[key] === cur ? "selected" : ""}>${esc(d[name])}</option>`).join("");
-    const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["about", T("关于")]];
+    const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["voice", T("语音触发")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["about", T("关于")]];
     const m = modal(`<div class="modal-h">设置<span class="x tb">✕</span></div><div class="tabs">${tabs.map(([k, n]) => `<div class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}</div>`).join("")}</div><div class="modal-b" id="setBody"></div><div class="modal-f"><button class="btn primary" id="setSave">保存并关闭</button></div>`, "lg");
     const body = $("#setBody", m);
     const specialNames = { stop: "停止", play_pause: "暂停/继续", prev: "上一首", next: "下一首", random: "分类内随机", random_all: "全库随机", prev_category: "上一个分类", next_category: "下一个分类", start_recording: "开始录音", stop_recording: "停止录音", jump_back: "后退 N 秒", jump_forward: "前进 N 秒", volume_down: "音量 -", volume_up: "音量 +", mute: "静音", mode_default: "模式：双路", mode_speakers: "模式：扬声器", mode_mic: "模式：麦克风", mode_next: "切换模式", toggle_autokeys: "开关 Auto Keys", toggle_hotkeys: "开关热键", repeat: "单曲循环", continue: "连播", stop_all: "全部停止（含队列/任务流）", overlay: "显示/隐藏悬浮窗", queue_selected: "选中声音加入队列", mic_mute: "静音麦克风输出" };
@@ -45,6 +79,17 @@
           <div class="section">特殊热键</div>
           <div class="note">点击右侧按钮录制。特殊热键优先于声音热键。</div>
           ${Object.entries(specialNames).map(([k, n]) => `<div class="field"><label>${n}</label><div class="v"><span class="hk" id="sh_${k}" style="display:inline-block;padding:3px 8px;border:1px solid var(--line-2);border-radius:6px;min-width:80px">${esc(hkLabel(sh[k])) || "未设置"}</span><button class="btn" data-sh="${k}">录制</button><button class="btn ghost" data-shclear="${k}">清除</button></div></div>`).join("")}`,
+        voice: `
+          <div class="field"><label>${S.lang === "en" ? "Enable voice trigger" : "启用语音触发"}</label><div class="v"><div class="switch ${st.voice?.enabled ? "on" : ""}" id="v_enable"></div><span class="hint">${S.lang === "en" ? "Say a sound's trigger phrase to play it. Offline (Vosk), nothing is uploaded." : "对着麦克风说出某个声音的触发词即播放。离线识别（Vosk），不上传任何音频。"}</span></div></div>
+          <div class="field"><label>${S.lang === "en" ? "Microphone" : "识别麦克风"}</label><div class="v"><select id="v_device"></select><span class="hint">${S.lang === "en" ? "Default = system default input" : "默认跟随系统输入设备"}</span></div></div>
+          <div class="field"><label>${S.lang === "en" ? "Play to" : "播放到"}</label><div class="v"><select id="v_mode"><option value="both">扬声器 + 麦克风</option><option value="speakers">仅扬声器</option><option value="mic">仅麦克风</option></select><span>${S.lang === "en" ? "Cooldown" : "冷却"}</span><input type="number" id="v_cool" min="0.5" max="30" step="0.5" style="width:70px"><span class="hint">${S.lang === "en" ? "seconds between repeat triggers" : "秒内不重复触发"}</span></div></div>
+          <div class="section">${S.lang === "en" ? "Model" : "识别模型"}</div>
+          <div class="field"><label></label><div class="v"><span id="v_model"></span> <button class="btn" id="v_dl" style="display:none">${S.lang === "en" ? "Download model (42 MB)" : "下载模型（约 42MB）"}</button><div class="bar" id="v_bar" style="display:none;margin-top:6px"><i id="v_prog"></i></div></div></div>
+          <div class="section">${S.lang === "en" ? "Live test" : "实时测试"}</div>
+          <div class="note" id="v_status">${S.lang === "en" ? "Status: loading…" : "状态：读取中…"}</div>
+          <div class="field"><label>${S.lang === "en" ? "Heard" : "听到的内容"}</label><div class="v"><span id="v_text" style="font-weight:600">—</span><span class="hint" id="v_hit"></span></div></div>
+          <div class="note">${S.lang === "en" ? "Set a trigger phrase per sound: right-click a sound → \u201cVoice trigger…\u201d. Short, distinctive words (2–4 characters) work best; separate alternatives with commas." : "在声音上右键 →「语音触发词…」为每个声音设置触发词。建议 2～4 个字、不易误触发的词，多个词用逗号分隔。"}</div>
+          <div id="v_triggers"></div>`,
         autokeys: `
           <div class="field"><label>启用 Auto Keys</label><div class="v"><div class="switch ${st.autokeys.enabled ? "on" : ""}" data-k="autokeys.enabled"></div><span class="hint">播放时自动按下语音软件的按键说话键（PTT），仅对含麦克风的播放模式生效</span></div></div>
           <div id="akRules">${(st.autokeys.rules || []).map((r, i) => akRuleHtml(r, i)).join("")}</div>
@@ -83,7 +128,7 @@
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="section">SoundDeck ${"1.3.0"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="section">SoundDeck ${"1.3.1"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
@@ -95,6 +140,7 @@
     function on(id, fn) { const el = $("#" + id, m); if (el) el.onclick = fn; }
     function bindBody() {
       on("s_refresh", () => settingsDialog("devices"));
+      if ($("#v_enable", m)) bindVoice();
       on("s_updnow", async () => { const b = $("#s_updnow", m); b.disabled = true; try { const r = await api("/api/update/check?force=1"); $("#s_updnote", m).textContent = updateNote(r); if (r.update) offerUpdate(r); } catch (e) { $("#s_updnote", m).textContent = T("检查失败"); } b.disabled = false; });
       on("s_measure", async () => { try { const r = await api("/api/voice/measure", "POST", { seconds: 5 }); $("#s_voice", m).textContent = r.lufs; toast("语音响度", `${r.lufs} LUFS（${r.device}）`, "ok"); } catch (e) { toast("测量失败", e.message, "err"); } });
       on("s_vas_pick", async () => { const f = await pickFiles(); if (f && f[0]) $("#s_vas", m).value = f[0]; });

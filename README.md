@@ -3,9 +3,15 @@
 > **Soundpad 全功能复刻 + 升级版**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.3.0-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.3.1-4f8cff)
 
 ---
+
+## ✨ v1.3.1 新增
+
+- **语音触发**（离线）：设置 → 语音触发 开启后，对麦克风说出某个声音的「语音触发词」即播放（右键声音 → 语音触发词…）。基于 Vosk 中文小模型，安装包内置模型、装完即用；绿色版首次开启时自动下载（约 42MB），也可把模型放到 exe 旁 `models\` 目录。
+- 修复 v1.3.0 打包后「浏览 / 选择目录」等文件对话框按钮报错（日志模块未在 app.py 导入）。
+- 「移除并放入回收站」之前实际为直接删除，现已真正进入回收站。
 
 ## ✨ v1.3.0 新增
 
@@ -70,7 +76,7 @@
 | | 首次使用向导 | 主题语言 → 虚拟麦 → 第一个文件夹 → 第一个热键 → 完成 |
 | | 中 / 英多语言 | 顶栏一键切换，手机遥控页同步 |
 | **手机遥控** | 热栏页 + 搜索 + 队列 | 底部五页：热栏 / 分类（含收藏、全部）/ 搜索（拼音、标签、排序）/ 队列与任务流 / 设置；长按出「下一首 / 入队 / 收藏」；可拖动进度、麦克风静音、触感反馈 |
-| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.3.0.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
+| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.3.1.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
 
 > 已知取舍：「把文件拖到桌面任意位置按住 Alt 即入库」需要全局拖放钩子，Windows 不允许拦截其他程序的拖放，因此改为**拖到常驻悬浮窗即入库**。语音识别触发当前为预留字段，未开启识别引擎。
 
@@ -111,7 +117,7 @@
 
 ## 二、安装与首次使用
 
-1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.3.0.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
+1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.3.1.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
 2. **安装虚拟声卡**（只需一次，免费）：[VB-Audio Virtual Cable](https://vb-audio.com/Cable/) → 重启。首次启动的向导会引导你完成后续步骤。
 3. 运行 SoundDeck：
    - 「添加文件夹库」选择你的音效/游戏目录（例如游戏 `sound` 目录），自动识别并显示时长。

@@ -8,3 +8,4 @@ tests/data/
 *.sd-tmp.wav
 .DS_Store
 Thumbs.db
+models/

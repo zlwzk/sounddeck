@@ -12,6 +12,8 @@ import time
 import traceback
 from pathlib import Path
 
+from . import logs
+
 APP_NAME = "SoundDeck"
 APP_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "SoundDeck"
 LOG_DIR = APP_DIR / "logs"
