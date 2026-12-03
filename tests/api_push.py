@@ -26,7 +26,8 @@ def api(path, payload=None, method=None):
 
 
 head, parent = git("rev-parse", "HEAD"), git("rev-parse", "HEAD~1")
-files = [f for f in git("diff", "--name-only", "HEAD~1", "HEAD").splitlines() if f]
+files = [f for f in git("diff", "--name-only", "--diff-filter=d", "HEAD~1", "HEAD").splitlines() if f]  # d = 排除已删除文件
+deleted = [f for f in git("diff", "--name-only", "--diff-filter=D", "HEAD~1", "HEAD").splitlines() if f]
 # 父提交以远端 master 为准（本地历史与远端 hash 可能不同，但内容一致）
 remote_parent = api(f"repos/{REPO}/git/ref/heads/master")["object"]["sha"]
 print(f"files: {len(files)}  remote parent: {remote_parent[:10]}")
@@ -36,6 +37,9 @@ for f in files:
     blob = api(f"repos/{REPO}/git/blobs", {"content": base64.b64encode((ROOT / f).read_bytes()).decode(), "encoding": "base64"}, "POST")
     tree.append({"path": f, "mode": "100644", "type": "blob", "sha": blob["sha"]})
     print("  ", f, blob["sha"][:10])
+for f in deleted:  # tree 条目 sha=None 表示删除
+    tree.append({"path": f, "mode": "100644", "type": "blob", "sha": None})
+    print("   del", f)
 t = api(f"repos/{REPO}/git/trees", {"base_tree": base_tree, "tree": tree}, "POST")["sha"]
 c = api(f"repos/{REPO}/git/commits", {"message": git("log", "-1", "--format=%B"), "tree": t, "parents": [remote_parent]}, "POST")["sha"]
 api(f"repos/{REPO}/git/refs/heads/master", {"sha": c, "force": False}, "PATCH")
