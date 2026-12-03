@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(r"E:\DoubaoProjects\sounddeck\sounddeck")
 html = (ROOT / "web/index.html").read_text("utf-8")
-js = (ROOT / "web/app.js").read_text("utf-8")
+js = "\n".join(p.read_text("utf-8") for p in sorted((ROOT / "web").glob("app-*.js")))
 remote = (ROOT / "web/remote.html").read_text("utf-8")
 server = (ROOT / "server.py").read_text("utf-8")
 

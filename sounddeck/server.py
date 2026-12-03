@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import media
+from . import media, logs
 from .engine import Engine
 from .hotkeys import SPECIAL_ACTIONS, capture_next_hotkey
 from .library import Library, fmt_duration, hotkey_label
@@ -71,6 +71,26 @@ class App:
         self.clients: set[WebSocket] = set()
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.api = FastAPI(title="SoundDeck")
+
+        @self.api.middleware("http")
+        async def _log_requests(request: Request, call_next):
+            # 所有 /api 请求写入 app.log：方法 / 路径 / 状态 / 耗时；异常带栈。前端 /api/log 自身不记录，避免递归刷屏
+            if request.url.path == "/api/log":
+                return await call_next(request)
+            t0 = time.perf_counter()
+            try:
+                resp = await call_next(request)
+            except Exception as exc:
+                logs.error(f"API {request.method} {request.url.path} 异常", exc)
+                raise
+            if request.url.path.startswith("/api"):
+                ms = (time.perf_counter() - t0) * 1000
+                line = f"API {request.method} {request.url.path} -> {resp.status_code} {ms:.0f}ms"
+                if request.method in ("POST", "PATCH", "DELETE", "PUT") and resp.status_code >= 400:
+                    logs.warn(line)
+                else:
+                    logs.info(line)
+            return resp
         self.hotkeys = None
         self.overlay = None  # 由 app.py 注入（悬浮窗控制器）
         self._queue: asyncio.Queue = None
@@ -79,6 +99,51 @@ class App:
         self.lib.listeners.append(self._on_lib_event)
         threading.Thread(target=self._pipe_server, daemon=True, name="sd-pipe").start()
         threading.Thread(target=self._compat_pipe_server, daemon=True, name="sd-pipe-compat").start()
+        # 任务流定时触发：每 15 秒检查一次「每日 HH:MM」与「每 N 分钟」
+        self._sched_last: dict[str, float] = {}
+        threading.Thread(target=self._schedule_loop, daemon=True, name="sd-schedule").start()
+
+    def _schedule_loop(self) -> None:
+        import datetime as _dt
+
+        while True:
+            time.sleep(15)
+            try:
+                now = _dt.datetime.now()
+                for wf in list(self.lib.workflows()):
+                    sc = wf.get("schedule") or {}
+                    if not sc.get("enabled", True) or not wf.get("steps"):
+                        continue
+                    wid = wf["id"]
+                    last = self._sched_last.get(wid, 0.0)
+                    due = False
+                    if sc.get("type") == "daily":
+                        hh, mm = (int(x) for x in str(sc.get("time", "0:00")).split(":"))
+                        if (now.hour, now.minute) == (hh, mm):
+                            if _dt.datetime.fromtimestamp(last).date() != now.date():
+                                due = True
+                    elif sc.get("type") == "interval":
+                        if last == 0.0:
+                            self._sched_last[wid] = time.time()  # 首次从启动后开始计间隔
+                        elif time.time() - last >= float(sc.get("intervalMin", 60)) * 60:
+                            due = True
+                    if not due:
+                        continue
+                    if self.engine.workflow:  # 有任务流正在运行则跳过本次
+                        logs.warn("定时触发跳过（有任务流在运行）: %s", wf.get("name"))
+                        self._sched_last[wid] = time.time()
+                        continue
+                    self._sched_last[wid] = time.time()
+                    logs.info("定时触发任务流: %s", wf.get("name"))
+                    threading.Thread(target=self._run_scheduled, args=(wid,), daemon=True, name="sd-sched-run").start()
+            except Exception as exc:
+                logs.error("定时任务检查异常", exc)
+
+    def _run_scheduled(self, wid: str) -> None:
+        try:
+            self.engine.workflow_run(wid)
+        except Exception as exc:
+            logs.error(f"定时任务流运行失败 {wid}", exc)
 
     # ---------- 事件分发 ----------
     def _broadcast(self, event: str, data: dict) -> None:
@@ -316,6 +381,27 @@ class App:
             finally:
                 self.clients.discard(ws)
 
+        # ---------- 日志 ----------
+        @api.post("/api/log")
+        async def ui_log(request: Request):
+            """前端上报错误：{level, message, stack, url}"""
+            try:
+                b = await request.json()
+                logs.ui(str(b.get("level", "error")), str(b.get("message", ""))[:500], str(b.get("stack", "")), {"url": b.get("url", "")})
+            except Exception:
+                pass
+            return {"ok": True}
+
+        @api.get("/api/logs")
+        async def logs_tail(lines: int = 200):
+            return {"path": str(logs.LOG_PATH), "lines": logs.tail(int(lines))}
+
+        @api.post("/api/logs/open")
+        async def logs_open():
+            logs.LOG_DIR.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(logs.LOG_DIR))  # type: ignore[attr-defined]
+            return {"ok": True}
+
         @api.get("/api/state")
         async def state():
             return self.engine.state()
@@ -420,15 +506,20 @@ class App:
             paths = body.get("paths") or []
             cat = body.get("categoryId") or self.lib.data.get("selected_category")
             added = []
+            skipped = []
             for p in paths:
+                p = str(p).strip().strip('"')
                 if not Path(p).is_file():
+                    skipped.append(p)
+                    logs.warn("添加声音：文件不存在，已跳过 %s", p)
                     continue
                 info = await asyncio.to_thread(self._probe, p)
                 s = self.lib.add_sound(p, cat, title=Path(p).stem, duration_ms=info.get("duration_ms"), artist=info.get("artist"))
                 s["missing"] = False
                 added.append(s)
             self.lib.emit("library_changed", {"added": len(added)})
-            return {"added": added}
+            logs.info("添加声音：成功 %d，跳过 %d", len(added), len(skipped))
+            return {"added": added, "skipped": skipped}
 
         @api.patch("/api/sounds/{sid}")
         async def patch_sound(sid: str, request: Request):
@@ -454,6 +545,57 @@ class App:
             self.lib.set_sound_fields(sid, body)
             self.lib.emit("sound_updated", {"sound": s})
             return s
+
+        @api.post("/api/sounds/{sid}/replace")
+        async def replace_sound(sid: str, request: Request):
+            """只换源文件：保留 id / 热键 / 热栏 / 播放统计 / 标签。同扩展名覆盖原路径；不同扩展名以原文件名另存新扩展名并移除旧文件。"""
+            body = await request.json()
+            s = self.lib.sound(sid)
+            if not s:
+                raise HTTPException(404)
+            src = Path(str(body.get("path", "")).strip().strip('"'))
+            if not src.is_file():
+                raise HTTPException(400, f"新音频文件不存在：{src}")
+            old = Path(s["path"])
+            if os.path.normcase(str(src)) == os.path.normcase(str(old)):
+                return {"ok": True, "filename": old.name, "unchanged": True}
+
+            def _replace() -> dict:
+                self.engine.forget_sounds([sid])  # 停止播放、清队列项与响度 / 波形缓存
+                if src.suffix.lower() == old.suffix.lower() and old.exists():
+                    target = old
+                else:
+                    target = old.with_name(old.stem + src.suffix.lower()) if old.exists() else src
+                if target != src:
+                    if target.exists():
+                        try:
+                            from send2trash import send2trash  # type: ignore
+
+                            send2trash(str(target))
+                        except Exception:
+                            target.unlink(missing_ok=True)
+                    shutil.copy2(src, target)
+                if old.exists() and target != old:
+                    try:
+                        from send2trash import send2trash  # type: ignore
+
+                        send2trash(str(old))
+                    except Exception as exc:
+                        logs.warn("旧文件移除失败 %s: %s", old, exc)
+                s["path"] = str(target)
+                s["missing"] = False
+                from .library import VIDEO_EXTS
+
+                s["isVideo"] = target.suffix.lower() in VIDEO_EXTS
+                info = self._probe(str(target))
+                s["durationMs"] = info.get("duration_ms") or s.get("durationMs")
+                logs.info("替换音频 %s -> %s", old, target)
+                return {"filename": target.name}
+
+            r = await asyncio.to_thread(_replace)
+            self.lib.save()
+            self.lib.emit("library_changed", {"replaced": sid})
+            return {"ok": True, **r}
 
         @api.post("/api/sounds/{sid}/preview")
         async def preview_sound(sid: str, request: Request):
@@ -577,6 +719,111 @@ class App:
             p.write_text(json.dumps(body.get("data"), ensure_ascii=False, indent=2), encoding="utf-8")
             return {"ok": True, "path": str(p)}
 
+        # ---------- 声音包（.sdpack = zip：音频 + meta.json）----------
+        @api.post("/api/packs/export")
+        async def pack_export(request: Request):
+            """导出一个或多个声音为 .sdpack：源音频 + 标题 / 热键 / 热栏 / 标签 / 收藏 / 分类名 / 音量。"""
+            body = await request.json()
+            ids = [str(i) for i in (body.get("ids") or []) if i]
+            out = Path(str(body.get("path", "")).strip().strip('"'))
+            if not ids or not out.parent.is_dir():
+                raise HTTPException(400, "未选择声音或保存位置无效")
+            if out.suffix.lower() != ".sdpack":
+                out = out.with_suffix(".sdpack")
+
+            def _export() -> dict:
+                import zipfile
+
+                items, names = [], {}
+                for sid in ids:
+                    s = self.lib.sound(sid)
+                    if not s or not Path(s["path"]).is_file():
+                        continue
+                    ext = Path(s["path"]).suffix.lower() or ".wav"
+                    safe = re.sub(r'[\\/:*?"<>|]+', "_", s["title"]).strip() or "sound"
+                    name, i = f"{safe}{ext}", 2
+                    while name.lower() in names:
+                        name = f"{safe} ({i}){ext}"
+                        i += 1
+                    names[name.lower()] = sid
+                    cat = next((c for c in self.lib.categories() if c["id"] == s.get("categoryId")), None)
+                    items.append({
+                        "file": name, "title": s["title"], "hotkey": s.get("hotkey"), "tags": s.get("tags") or [], "favorite": bool(s.get("favorite")),
+                        "volume": s.get("volume"), "playMode": s.get("playMode"), "category": cat["name"] if cat else None, "playCount": s.get("playCount", 0),
+                        "hotbar": any(sid in pg for pg in self.lib.data["hotbar"]["pages"]), "hotbarColor": self.lib.data["hotbar"]["colors"].get(sid),
+                    })
+                if not items:
+                    raise ValueError("所选声音的源文件都不存在，无法导出")
+                out.unlink(missing_ok=True)
+                with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                    for it in items:
+                        z.write(self.lib.sound(names[it["file"].lower()])["path"], "audio/" + it["file"])
+                    z.writestr("meta.json", json.dumps({"format": "sdpack", "version": 1, "exportedAt": int(time.time() * 1000), "items": items}, ensure_ascii=False, indent=2))
+                logs.info("导出声音包 %s（%d 个声音）", out, len(items))
+                return {"path": str(out), "count": len(items)}
+
+            try:
+                return await asyncio.to_thread(_export)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+
+        @api.post("/api/packs/import")
+        async def pack_import(request: Request):
+            """导入 .sdpack：音频复制到数据目录 imports\\<包名>\\，按 meta 恢复热键 / 热栏 / 标签 / 分类。"""
+            body = await request.json()
+            src = Path(str(body.get("path", "")).strip().strip('"'))
+            if not src.is_file() or src.suffix.lower() != ".sdpack":
+                raise HTTPException(400, "请选择 .sdpack 文件")
+
+            def _import() -> dict:
+                import zipfile
+
+                dest = self.lib.data_dir / "imports" / re.sub(r'[\\/:*?"<>|]+', "_", src.stem)
+                dest.mkdir(parents=True, exist_ok=True)
+                added, hotkeys = 0, 0
+                with zipfile.ZipFile(src) as z:
+                    meta = json.loads(z.read("meta.json").decode("utf-8"))
+                    for it in meta.get("items", []):
+                        data = z.read("audio/" + it["file"])
+                        target = dest / Path(it["file"]).name
+                        target.write_bytes(data)
+                        cat_id = None
+                        if it.get("category"):
+                            cat = next((c for c in self.lib.categories() if c["name"] == it["category"]), None)
+                            cat_id = cat["id"] if cat else self.lib.add_category(it["category"])["id"]
+                        s = self.lib.add_sound(str(target), cat_id, title=it.get("title") or target.stem)
+                        s["tags"] = list(it.get("tags") or [])
+                        s["favorite"] = bool(it.get("favorite"))
+                        if it.get("volume") is not None:
+                            s["volume"] = it["volume"]
+                        if it.get("playMode"):
+                            s["playMode"] = it["playMode"]
+                        if it.get("hotkey"):
+                            try:
+                                self.lib.set_hotkey(s["id"], it["hotkey"])
+                                hotkeys += 1
+                            except Exception as exc:
+                                logs.warn("声音包热键恢复失败 %s: %s", it.get("title"), exc)
+                        if it.get("hotbar"):
+                            self.lib.hotbar_add(s["id"])
+                            if it.get("hotbarColor"):
+                                self.lib.hotbar_set_color(s["id"], it["hotbarColor"])
+                        self.lib.ensure_py()
+                        added += 1
+                self.lib.save()
+                if self.hotkeys:
+                    self.hotkeys.rebuild()
+                logs.info("导入声音包 %s：新增 %d 个声音，%d 个热键", src.name, added, hotkeys)
+                return {"added": added, "hotkeys": hotkeys, "dir": str(dest)}
+
+            try:
+                r = await asyncio.to_thread(_import)
+            except Exception as exc:
+                logs.error("导入声音包失败 " + str(src), exc)
+                raise HTTPException(400, f"导入失败：{exc}")
+            self.lib.emit("library_changed", {"added": r["added"]})
+            return r
+
         @api.post("/api/config/read")
         async def config_read(request: Request):
             body = await request.json()
@@ -637,26 +884,54 @@ class App:
             self.lib.emit("library_changed", {"added": 1})
             return {"ok": True, "title": sound["title"], "path": str(out), "license": info.get("license")}
 
+        def _file_locked(path: str) -> bool:
+            """Windows 下尝试以读写方式打开并加字节锁；被其他程序（播放器 / 剪辑软件 / 同步盘）占用时返回 True。"""
+            try:
+                import msvcrt
+
+                with open(path, "r+b") as f:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                return False
+            except Exception:
+                return os.path.exists(path)
+
         async def _delete_sounds(ids: list[str], delete_file: bool) -> dict:
-            """删除声音的统一实现：可选把源文件送回收站；正在播放/排队的立刻停止与移除；只广播一次。"""
+            """删除声音的统一实现：可选把源文件送回收站；正在播放/排队的立刻停止与移除；只广播一次。
+            源文件被其他程序占用时跳过并返回 locked 列表，由前端提示（不静默失败）。"""
             sounds = [self.lib.sound(i) for i in ids]
             sounds = [s for s in sounds if s]
+            locked: list[str] = []
             if delete_file:
+                keep = []
                 for s in sounds:
+                    p = s["path"]
+                    if os.path.exists(p) and await asyncio.to_thread(_file_locked, p):
+                        locked.append(s["title"] or p)
+                        logs.warn("删除跳过（文件被占用）: %s", p)
+                        continue
                     try:
                         from send2trash import send2trash  # type: ignore
 
-                        await asyncio.to_thread(send2trash, s["path"])
-                    except Exception:
+                        await asyncio.to_thread(send2trash, p)
+                    except Exception as exc:
+                        logs.warn("送回收站失败，改为直接删除 %s: %s", p, exc)
                         try:
-                            Path(s["path"]).unlink(missing_ok=True)
-                        except Exception:
-                            pass
+                            Path(p).unlink(missing_ok=True)
+                        except Exception as exc2:
+                            logs.error("删除文件失败 " + p, exc2)
+                            locked.append(s["title"] or p)
+                            continue
+                    keep.append(s)
+                sounds = keep
             removed = self.lib.remove_sounds([s["id"] for s in sounds])
             if removed:
                 self.engine.forget_sounds(removed)
                 self.lib.emit("library_changed", {"removed": len(removed)})
-            return {"ok": True, "removed": removed}
+            logs.info("删除声音：请求 %d，移除 %d，文件被占用 %d", len(ids), len(removed), len(locked))
+            if locked and not removed:
+                raise HTTPException(409, "文件被其他程序占用，无法删除：" + "、".join(locked[:3]) + ("…" if len(locked) > 3 else ""))
+            return {"ok": True, "removed": removed, "locked": locked}
 
         @api.delete("/api/sounds")
         async def delete_sounds(request: Request):
@@ -1196,4 +1471,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.2.3"
+__version__ = "1.3.0"

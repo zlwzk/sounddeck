@@ -6,6 +6,7 @@ import argparse
 import ctypes
 import os
 import sys
+import subprocess
 import threading
 import time
 import traceback
@@ -172,40 +173,93 @@ class NativeApi:
 
     def __init__(self) -> None:
         self.window = None
+        self._last_error: Exception | None = None  # 最近一次原生对话框异常，供调用方决定是否走备用方案
 
     def _dlg(self, kind, *a, **kw):
         import webview
 
+        self._last_error = None
         for _ in range(50):
             if self.window is not None:
                 break
             time.sleep(0.1)
         if self.window is None:
+            self._last_error = RuntimeError("主窗口尚未就绪，无法打开对话框")
+            logs.error(self._last_error)
             return None
         try:
-            return self.window.create_file_dialog(kind, *a, **kw)
-        except Exception:
+            t0 = time.time()
+            r = self.window.create_file_dialog(kind, *a, **kw)
+            logs.info("文件选择器 kind=%s 返回=%s (%.1fs)", kind, r, time.time() - t0)
+            return r
+        except Exception as exc:
+            self._last_error = exc
+            logs.error(f"文件选择器 kind={kind} 失败", exc)
             return None
+
+    @staticmethod
+    def _ps_dialog(ps_script: str) -> list[str]:
+        """pywebview 原生对话框异常时的备用方案：用 PowerShell 调 WinForms 对话框（无需额外依赖）。"""
+        try:
+            cmd = ["powershell", "-NoProfile", "-STA", "-Command", ps_script]
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, encoding="utf-8", creationflags=0x08000000).stdout
+            lines = [x.strip() for x in out.splitlines() if x.strip()]
+            logs.info("PowerShell 备用对话框返回 %d 项: %s", len(lines), lines[:5])
+            return lines
+        except Exception as exc:
+            logs.error("PowerShell 备用对话框失败", exc)
+            return []
 
     def pick_folder(self):
         import webview
 
         r = self._dlg(webview.FOLDER_DIALOG)
+        if r is None and self._last_error is not None:
+            r = self._ps_dialog(
+                "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                "if ($f.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; Write-Output $f.SelectedPath }"
+            )
         if not r:
             return None
-        return r[0] if isinstance(r, (list, tuple)) else str(r)
+        p = r[0] if isinstance(r, (list, tuple)) else str(r)
+        # 资源管理器「复制为路径」会带引号；部分后端返回的元组首项可能为空
+        p = str(p).strip().strip('"').strip("'")
+        logs.info("选择文件夹: %s", p)
+        return p or None
 
     def pick_files(self):
         import webview
 
-        r = self._dlg(webview.OPEN_DIALOG, allow_multiple=True, file_types=("音视频 (*.mp3;*.wav;*.flac;*.ogg;*.opus;*.m4a;*.aac;*.wma;*.mp4;*.m4v;*.mkv;*.webm;*.mov;*.avi;*.wmv)|*.*", "所有文件 (*.*)|*.*"))
-        return [str(x) for x in r] if r else None
+        # file_types 必须是「描述 (*.a;*.b)」格式，之前写成「描述 (*.a)|*.*」会导致对话框异常、按钮无反应
+        r = self._dlg(webview.OPEN_DIALOG, allow_multiple=True, file_types=("音视频 (*.mp3;*.wav;*.flac;*.ogg;*.opus;*.m4a;*.aac;*.wma;*.mp4;*.m4v;*.mkv;*.webm;*.mov;*.avi;*.wmv)", "声音包 (*.sdpack)", "所有文件 (*.*)"))
+        if r is None and self._last_error is not None:
+            r = self._ps_dialog(
+                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; "
+                "$d.Filter = '音视频|*.mp3;*.wav;*.flac;*.ogg;*.opus;*.m4a;*.aac;*.wma;*.mp4;*.m4v;*.mkv;*.webm;*.mov;*.avi;*.wmv|声音包|*.sdpack|所有文件|*.*'; "
+                "if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileNames | ForEach-Object { Write-Output $_ } }"
+            )
+        if not r:
+            return None
+        out = []
+        for x in (r if isinstance(r, (list, tuple)) else [r]):
+            s = str(x).strip().strip('"')
+            if s:
+                out.append(s)
+        logs.info("选择文件 %d 个: %s", len(out), out[:5])
+        return out or None
+
+    def last_error(self) -> str:
+        """前端在 pick_* 返回空后调用：非空表示对话框出错（而非用户取消），用于给出提示。"""
+        return str(self._last_error) if self._last_error else ""
 
     def pick_save(self, name: str = "sound"):
         import webview
 
         r = self._dlg(webview.SAVE_DIALOG, save_filename=name or "sound")
-        return str(r) if r else None
+        if not r:
+            return None
+        p = r[0] if isinstance(r, (list, tuple)) else r  # pywebview 返回 (路径,) 元组，之前 str(r) 会得到 "('C:\\\\x',)"
+        return str(p).strip().strip('"') or None
 
     def open_url(self, url: str) -> None:
         import webbrowser
@@ -243,7 +297,7 @@ class Overlay:
 
         url = f"http://127.0.0.1:{self.app.port}/overlay?token={self.app.token}"
         x, y = (self._pos["x"], self._pos["y"]) if isinstance(self._pos, dict) and "x" in self._pos else (None, None)
-        kw = dict(width=360, height=172, frameless=True, on_top=True, easy_drag=False, transparent=True, hidden=True, background_color="#000000", text_select=False)
+        kw = dict(width=360, height=236, frameless=True, on_top=True, easy_drag=False, transparent=True, hidden=True, background_color="#000000", text_select=False)  # 高度含热栏格与任务流进度
         if x is not None:
             kw["x"], kw["y"] = x, y
         else:
@@ -429,6 +483,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.port:
         app.port = args.port
     app.start()
+    from . import logs
+
+    logs.startup_banner(getattr(sys.modules["sounddeck.server"], "__version__", "?"), app.port)
     if not args.no_tray:
         if autostart_status():
             app.lib.settings["autostart"] = True

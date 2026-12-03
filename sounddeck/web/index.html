@@ -61,6 +61,7 @@
         <div class="left">
           <button class="btn" id="btnAddFiles">＋ 添加声音文件</button>
           <button class="btn" id="btnAddFolder2">📂 添加文件夹库</button>
+          <button class="btn" id="btnPackImport" title="导入 .sdpack 声音包（音频 + 热键 + 标签）">📦 导入声音包</button>
           <button class="btn ghost" id="btnScanAll" title="重新扫描所有文件夹库">🔄 扫描</button>
           <button class="btn ghost" id="btnImportSoundpad" title="读取正在运行的 Soundpad 分类并导入">⇩ 导入 Soundpad</button>
           <button class="btn ghost" id="btnMarket" title="在线搜索并下载免费音效（Freesound）">🌐 音效库</button>
@@ -122,6 +123,13 @@
 <!-- 对话框 -->
 <div class="modal-mask" id="modalMask"><div class="modal" id="modal"></div></div>
 
-<script src="/static/app.js"></script>
+<script src="/static/app-core.js"></script>
+<script src="/static/app-library.js"></script>
+<script src="/static/app-menus.js"></script>
+<script src="/static/app-panels.js"></script>
+<script src="/static/app-dialogs.js"></script>
+<script src="/static/app-editor.js"></script>
+<script src="/static/app-settings.js"></script>
+<script src="/static/app-main.js"></script>
 </body>
 </html>

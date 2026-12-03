@@ -378,6 +378,23 @@ class Library:
         wf.setdefault("name", "新任务流")
         wf.setdefault("steps", [])
         wf.setdefault("repeat", 0)
+        sched = wf.get("schedule")
+        if sched:
+            # 定时触发：{type: daily|interval, time: "HH:MM", intervalMin: 1-1440, enabled: bool}
+            sched = {k: sched.get(k) for k in ("type", "time", "intervalMin", "enabled") if k in sched}
+            if sched.get("type") not in ("daily", "interval"):
+                raise ValueError("定时类型无效")
+            if sched["type"] == "daily":
+                if not isinstance(sched.get("time"), str) or not re.match(r"^\d{1,2}:\d{2}$", sched["time"]):
+                    raise ValueError("每日触发时间格式应为 HH:MM")
+            else:
+                try:
+                    sched["intervalMin"] = max(1, min(1440, int(sched.get("intervalMin") or 60)))
+                except (TypeError, ValueError):
+                    raise ValueError("间隔分钟数无效")
+            wf["schedule"] = sched
+        else:
+            wf["schedule"] = None
         for i, st in enumerate(wf["steps"]):
             st.setdefault("delayMs", 0)
             st.setdefault("type", "sound")
@@ -560,9 +577,11 @@ class Library:
         return self.data["folders"]
 
     def add_folder(self, path: str, recursive: bool = True, category_id: Optional[str] = None, name: Optional[str] = None) -> dict:
-        p = Path(path)
+        # 「复制为路径」带来的引号、首尾空白与正斜杠统一处理，避免路径校验失败
+        raw = str(path).strip().strip('"').strip("'").strip().replace("/", "\\")
+        p = Path(raw)
         if not p.is_dir():
-            raise ValueError("路径不是文件夹")
+            raise ValueError(f"路径不是文件夹或不存在：{p}")
         existing = next((f for f in self.data["folders"] if os.path.normcase(f["path"]) == os.path.normcase(str(p))), None)
         if existing:
             return existing

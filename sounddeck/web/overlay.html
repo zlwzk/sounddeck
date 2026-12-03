@@ -79,9 +79,11 @@ function render(s){
 function renderHotbar(){
   fetch('/api/library').then(r=>r.json()).then(lib=>{
     const byId={};(lib.sounds||[]).forEach(s=>byId[s.id]=s);
-    const items=((lib.hotbar||{}).hotkeys||[]).filter(h=>!h.page||h.page===0).slice(0,6);
+    // 热栏格子 = pages[0] 中的声音 id（之前误读 hotkeys 列表导致悬浮窗热栏永远不显示）
+    const hb=lib.hotbar||{};const pages=hb.pages||[];const colors=hb.colors||{};
+    const items=(pages[0]||[]).slice(0,6);
     const el=q('hb');el.classList.toggle('on',items.length>0);
-    el.innerHTML=items.map(h=>{const s=byId[h.soundId];const t=s?s.title:'?';return `<button title="${t}" data-sid="${h.soundId}" style="--c:${h.color||'#4f8cff'}">${t.slice(0,4)}</button>`}).join('');
+    el.innerHTML=items.map(sid=>{const s=byId[sid];const t=s?s.title:'?';return `<button title="${t}" data-sid="${sid}" style="--c:${colors[sid]||'#4f8cff'}">${t.slice(0,4)}</button>`}).join('');
     [...el.children].forEach(b=>b.onclick=()=>fetch('/api/sounds/'+b.dataset.sid+'/play',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}));
   }).catch(()=>{});
 }

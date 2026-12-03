@@ -162,6 +162,7 @@ tr.dragover td { border-top: 2px solid var(--accent); }
 .toast { background: var(--bg-2); border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: 10px; padding: 10px 14px; box-shadow: var(--shadow); min-width: 220px; max-width: 420px; animation: slide .2s ease; }
 .toast.err { border-left-color: var(--danger); }
 .toast.ok { border-left-color: var(--ok); }
+.toast.warn { border-left-color: #f5a524; }
 .toast .tt { font-weight: 600; }
 .toast .td { color: var(--fg-2); font-size: 12px; margin-top: 2px; }
 @keyframes slide { from { transform: translateX(20px); opacity: 0 } to { transform: none; opacity: 1 } }
