@@ -65,11 +65,12 @@ for p, ms, f in ((a, 1200, 440), (b, 1800, 660), (c, 900, 880)):
 print("== 日志 ==")
 st, r = call("POST", "/api/log", {"level": "error", "message": "smoke ui error", "stack": "at x"})
 check("前端上报 /api/log", st == 200 and r.get("ok"))
+call("GET", "/api/settings")  # 产生一条会被记录的 API 请求（/api/log 自身不记录）
 time.sleep(0.3)
 st, r = call("GET", "/api/logs?lines=500")
 lines = "".join(r.get("lines", []))
 check("/api/logs 返回内容", st == 200 and "[UI] smoke ui error" in lines, str(r)[:200])
-check("日志记录 API 请求", "API POST /api/sounds" in lines or "API GET /api/logs" in lines, lines[-300:])
+check("日志记录 API 请求", "API GET /api/settings" in lines, lines[-300:])
 
 print("== 添加声音 / 路径容错 ==")
 st, r = call("POST", "/api/sounds", {"paths": [str(a), str(b), '"  ', str(TMP / "nope.wav")]})

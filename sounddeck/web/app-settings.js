@@ -36,7 +36,8 @@
 
   async function settingsDialog(tab = "audio") {
     const L = S.lib, st = L.settings;
-    const [dev, recs] = await Promise.all([api("/api/devices"), api("/api/record-devices").catch(() => [])]);
+    let dev = S.devCache?.dev || { devices: [], mic: null };
+    let recs = S.devCache?.recs || [];
     const opt = (list, cur, key = "id", name = "name") => list.map((d) => `<option value="${esc(d[key])}" ${d[key] === cur ? "selected" : ""}>${esc(d[name])}</option>`).join("");
     const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["voice", T("语音触发")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["about", T("关于")]];
     const m = modal(`<div class="modal-h">设置<span class="x tb">✕</span></div><div class="tabs">${tabs.map(([k, n]) => `<div class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}</div>`).join("")}</div><div class="modal-b" id="setBody"></div><div class="modal-f"><button class="btn primary" id="setSave">保存并关闭</button></div>`, "lg");
@@ -128,18 +129,20 @@
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="section">SoundDeck ${"1.3.1"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="section">SoundDeck ${"1.3.2"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
       bindBody(); // 每个标签页的按钮只存在于该页，切换后必须重新绑定
     };
     body.dataset.tab = tab; render();
+    // 设备列表后台刷新：弹窗已即时打开，数据到位后若仍在「设备」页则重绘
+    refreshDevices().then((c) => { dev = c.dev; recs = c.recs; if (body.dataset.tab === "devices" && document.body.contains(body)) render(); });
     $$(".tab", m).forEach((el) => el.onclick = () => { $$(".tab", m).forEach((x) => x.classList.remove("on")); el.classList.add("on"); body.dataset.tab = el.dataset.tab; render(); });
     // 标签页内的按钮：存在才绑定（之前对不存在的元素直接赋 onclick 会抛 TypeError，导致后面的「保存」等按钮全部失效）
     function on(id, fn) { const el = $("#" + id, m); if (el) el.onclick = fn; }
     function bindBody() {
-      on("s_refresh", () => settingsDialog("devices"));
+      on("s_refresh", async () => { const b = $("#s_refresh", m); if (b) { b.disabled = true; b.textContent = "…"; } const c = await refreshDevices(true); dev = c.dev; recs = c.recs; render(); });
       if ($("#v_enable", m)) bindVoice();
       on("s_updnow", async () => { const b = $("#s_updnow", m); b.disabled = true; try { const r = await api("/api/update/check?force=1"); $("#s_updnote", m).textContent = updateNote(r); if (r.update) offerUpdate(r); } catch (e) { $("#s_updnote", m).textContent = T("检查失败"); } b.disabled = false; });
       on("s_measure", async () => { try { const r = await api("/api/voice/measure", "POST", { seconds: 5 }); $("#s_voice", m).textContent = r.lufs; toast("语音响度", `${r.lufs} LUFS（${r.device}）`, "ok"); } catch (e) { toast("测量失败", e.message, "err"); } });
@@ -160,7 +163,7 @@
       $("#s_fadeout", m)?.addEventListener("input", (e) => { $("#s_fadeoutv", m).textContent = e.target.value + " ms"; });
       $("#s_previewvol", m)?.addEventListener("input", (e) => { $("#s_previewvolv", m).textContent = e.target.value + "%"; });
       $("#s_micboost", m)?.addEventListener("input", (e) => { const v = $("#s_boostv", m); if (v) v.textContent = e.target.value + " dB"; });
-      on("s_export", async () => { try { const cfg = await api("/api/config/export"); const target = window.pywebview?.api?.pick_save ? await window.pywebview.api.pick_save("SoundDeck.json") : null; if (!target) { const blob = new Blob([JSON.stringify(cfg)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "SoundDeck.json"; a.click(); return; } await api("/api/config/write", "POST", { path: target.replace(/\.json$/i, "") + ".json", data: cfg }); toast("已导出", target, "ok"); } catch (e) { toast("导出失败", e.message, "err"); } });
+      on("s_export", async () => { try { const cfg = await api("/api/config/export"); const target = await pickSave("SoundDeck.json"); if (!target) { const blob = new Blob([JSON.stringify(cfg)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "SoundDeck.json"; a.click(); return; } await api("/api/config/write", "POST", { path: target.replace(/\.json$/i, "") + ".json", data: cfg }); toast("已导出", target, "ok"); } catch (e) { toast("导出失败", e.message, "err"); } });
       on("s_import", async () => { try { const files = await pickFiles(); if (!files?.length) return; const r = await api("/api/config/read", "POST", { path: files[0] }); toast("导入完成", `${r.sounds} 个声音（合并）`, "ok"); loadLibrary(); } catch (e) { toast("导入失败", e.message, "err"); } });
     }
     bindBody();
@@ -192,7 +195,7 @@
       <div class="kv"><div class="field"><label>按键</label><div class="v"><input type="text" class="ak-key" value="${esc(r.key)}"></div></div>
       <div class="field"><label>按法</label><div class="v"><select class="ak-how"><option value="hold" ${r.how === "hold" ? "selected" : ""}>按住直到播完</option><option value="before_after" ${r.how === "before_after" ? "selected" : ""}>播放前后各按一下</option></select></div></div>
       <div class="field"><label>条件</label><div class="v"><select class="ak-when">${[["always", "总是"], ["fullscreen", "前台全屏时"], ["apps_running", "某些程序在运行时"], ["apps_foreground", "某些程序在前台时"]].map(([v, n]) => `<option value="${v}" ${r.when === v ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
-      <div class="field"><label>程序（逗号分隔）</label><div class="v"><input type="text" class="ak-apps" value="${esc((r.apps || []).join(", "))}}" placeholder="csgo.exe, discord.exe"></div></div>
+      <div class="field"><label>程序（逗号分隔）</label><div class="v"><input type="text" class="ak-apps" value="${esc((r.apps || []).join(", "))}" placeholder="csgo.exe, discord.exe"></div></div>
       <div class="field"><label>提前量 ms</label><div class="v"><input type="number" class="ak-lead" value="${r.lead_ms ?? 120}"></div></div>
       <div class="field"><label>仅热键触发时</label><div class="v"><input type="checkbox" class="ak-only" ${r.only_hotkey !== false ? "checked" : ""}></div></div></div></div>`;
   }

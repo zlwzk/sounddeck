@@ -2,21 +2,25 @@
   // ---------- 首次使用向导 ----------
   async function wizard() {
     const st = S.lib.settings;
-    const dev = await api("/api/devices").catch(() => ({ devices: [], mic: null }));
-    const recs = await api("/api/record-devices").catch(() => []);
     const themes = [["dark", "linear-gradient(135deg,#0f1117,#1b2030)"], ["light", "linear-gradient(135deg,#f4f6fb,#dbe7ff)"], ["sakura", "linear-gradient(135deg,#fff0f4,#f08fb0)"], ["cyber", "linear-gradient(135deg,#070b14,#00d4ff)"], ["ocean", "linear-gradient(135deg,#eef6f9,#17b0a3)"]];
     const en = S.lang === "en";
     const m = modal(`<div class="modal-h">${en ? "Welcome to SoundDeck" : "欢迎使用 SoundDeck"}<span class="x tb">✕</span></div><div class="modal-b">
       <div class="wizard-dots">${[1, 2, 3, 4, 5].map((i) => `<i data-dot="${i}" class="${i === 1 ? "on" : ""}"></i>`).join("")}</div>
       <div class="wizard-step on" data-ws="1"><div class="section">${en ? "1 · Theme & language" : "1 · 主题与语言"}</div><div class="theme-swatches">${themes.map(([k, g]) => `<div class="swatch ${st.theme === k ? "on" : ""}" data-theme-pick="${k}" style="background:${g}" title="${k}"></div>`).join("")}</div><div class="field" style="margin-top:12px"><label>${en ? "Language" : "语言"}</label><div class="v"><select id="wzLang"><option value="zh" ${S.lang === "zh" ? "selected" : ""}>中文</option><option value="en" ${S.lang === "en" ? "selected" : ""}>English</option></select></div></div></div>
       <div class="wizard-step" data-ws="2"><div class="section">${en ? "2 · Virtual microphone (so others hear your sounds)" : "2 · 虚拟麦克风（让对方听到音效）"}</div>
-        <div class="note">${dev.mic ? (en ? `Detected: <b>${esc(dev.mic)}</b> ✓` : `已检测到：<b>${esc(dev.mic)}</b> ✓`) : (en ? "Not detected. Install the free VB-Audio Virtual Cable, then select CABLE Input here." : "未检测到虚拟声卡。请安装免费的 VB-Audio Virtual Cable（安装后无需重启），然后在这里选择 CABLE Input。")}</div>
-        <div class="field"><label>${en ? "Mic output" : "虚拟麦输出"}</label><div class="v"><select id="wzMic"><option value="">${en ? "Auto detect" : "自动识别"}</option>${dev.devices.map((d) => `<option value="${esc(d.id)}" ${st.mic_device === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>${!dev.mic ? `<button class="btn" id="wzVb">${en ? "Open VB-Cable page" : "打开 VB-Cable 页面"}</button>` : ""}</div></div>
+        <div class="note" id="wzMicNote">${en ? "Detecting virtual audio device…" : "正在检测虚拟声卡…"}</div>
+        <div class="field"><label>${en ? "Mic output" : "虚拟麦输出"}</label><div class="v"><select id="wzMic"><option value="">${en ? "Auto detect" : "自动识别"}</option></select><button class="btn" id="wzVb" style="display:none">${en ? "Open VB-Cable page" : "打开 VB-Cable 页面"}</button></div></div>
         <div class="field"><label>${en ? "Test" : "测试"}</label><div class="v"><button class="btn" id="wzTestMic">🎙 ${en ? "Play test sound to mic" : "向麦克风播放测试音"}</button><span class="hint">${en ? "In your voice app choose 'CABLE Output' as microphone, then play" : "在语音软件里把麦克风设为「CABLE Output」后再点测试"}</span></div></div></div>
       <div class="wizard-step" data-ws="3"><div class="section">${en ? "3 · Add your first folder" : "3 · 添加第一个文件夹"}</div><div class="note">${en ? "Pick a folder of mp3/wav/mp4… SoundDeck indexes it and keeps it in sync automatically." : "选择一个装满 mp3 / wav / mp4 的文件夹，自动识别全部音视频并保持同步（增删改名实时反映）。"}</div><button class="btn primary" id="wzFolder">📂 ${en ? "Choose folder" : "选择文件夹"}</button> <button class="btn" id="wzFiles">＋ ${en ? "Add files" : "添加文件"}</button></div>
       <div class="wizard-step" data-ws="4"><div class="section">${en ? "4 · Set your first hotkey" : "4 · 设置第一个热键"}</div><div class="note">${en ? "Works in any game or app, even fullscreen." : "在任何游戏 / 程序中全局生效，全屏也可用。"}</div><div class="field"><label>${en ? "Sound" : "声音"}</label><div class="v"><select id="wzSound">${S.lib.sounds.slice(0, 200).map((s) => `<option value="${s.id}">${esc(s.title)}</option>`).join("")}</select></div></div><div class="field"><label>${en ? "Hotkey" : "热键"}</label><div class="v"><span class="hk" id="wzHk" style="padding:4px 10px;border:1px solid var(--line-2);border-radius:6px">${en ? "Not set" : "未设置"}</span><button class="btn" id="wzCap">${en ? "Record" : "录制"}</button></div></div></div>
       <div class="wizard-step" data-ws="5"><div class="section">${en ? "5 · All set" : "5 · 一切就绪"}</div><div class="note">${en ? "Tips: hold Ctrl and hover a row to preview · right-click a sound for queue/tags/slice · the ☰ button opens the queue & workflow panel · 📊 shows play statistics." : "小贴士：按住 Ctrl 悬停可试听 · 右键声音可「下一首播放 / 标签 / 切片」· ☰ 打开队列与任务流 · 📊 查看播放统计 · ▮▮ 开关悬浮窗。"}</div></div>
       </div><div class="modal-f"><button class="btn" id="wzSkip">${en ? "Skip" : "跳过"}</button><button class="btn primary" id="wzNext">${en ? "Next" : "下一步"}</button></div>`, "lg");
+    // 设备列表后台填充，不阻塞弹窗出现
+    api("/api/devices").catch(() => ({ devices: [], mic: null })).then((dev) => {
+      const sel = $("#wzMic", m); if (sel) sel.innerHTML = `<option value="">${en ? "Auto detect" : "自动识别"}</option>` + dev.devices.map((d) => `<option value="${esc(d.id)}" ${st.mic_device === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("");
+      const note = $("#wzMicNote", m); if (note) note.innerHTML = dev.mic ? (en ? `Detected: <b>${esc(dev.mic)}</b> ✓` : `已检测到：<b>${esc(dev.mic)}</b> ✓`) : (en ? "Not detected. Install the free VB-Audio Virtual Cable, then select CABLE Input here." : "未检测到虚拟声卡。请安装免费的 VB-Audio Virtual Cable（安装后无需重启），然后在这里选择 CABLE Input。");
+      const vb = $("#wzVb", m); if (vb) vb.style.display = dev.mic ? "none" : "";
+    });
     let step = 1, hk = null;
     const show = (n) => { step = n; $$("[data-ws]", m).forEach((el) => el.classList.toggle("on", +el.dataset.ws === n)); $$("[data-dot]", m).forEach((el) => el.classList.toggle("on", +el.dataset.dot <= n)); $("#wzNext", m).textContent = n === 5 ? (en ? "Finish" : "完成") : (en ? "Next" : "下一步"); };
     const save = async (patch) => { await api("/api/settings", "POST", patch); Object.assign(S.lib.settings, patch); };
@@ -133,13 +137,29 @@
 
   // ---------- 添加文件夹库 ----------
   const pickerError = async () => { try { const e = await window.pywebview?.api?.last_error?.(); if (e) toast(T("无法打开文件对话框"), e, "err"); return !!e; } catch { return false; } };
+  // 原生对话框：给触发按钮即时反馈（禁用 + …），并防止重复点击叠出多个对话框
+  let _picking = false;
+  async function withPicker(fn) {
+    if (_picking) return null;
+    _picking = true;
+    const b = document.activeElement;
+    const busy = b && b.tagName === "BUTTON";
+    let old = "";
+    if (busy) { old = b.textContent; b.disabled = true; b.textContent = "…"; }
+    try { return await fn(); }
+    finally { _picking = false; if (busy) { b.disabled = false; b.textContent = old; } }
+  }
   async function pickFolder() {
-    if (window.pywebview?.api?.pick_folder) { const r = await window.pywebview.api.pick_folder(); if (r == null) await pickerError(); return r; }
+    if (window.pywebview?.api?.pick_folder) return withPicker(async () => { const r = await window.pywebview.api.pick_folder(); if (r == null) await pickerError(); return r; });
     return prompt("请输入文件夹路径：", "");
   }
   async function pickFiles() {
-    if (window.pywebview?.api?.pick_files) { const r = await window.pywebview.api.pick_files(); if (r == null) await pickerError(); return r; }
+    if (window.pywebview?.api?.pick_files) return withPicker(async () => { const r = await window.pywebview.api.pick_files(); if (r == null) await pickerError(); return r; });
     return null;
+  }
+  async function pickSave(name) {
+    if (window.pywebview?.api?.pick_save) return withPicker(() => window.pywebview.api.pick_save(name));
+    return prompt("另存为路径：", name);
   }
   async function folderDialog(presetPath) {
     const m = modal(`<div class="modal-h">添加文件夹库<span class="x tb">✕</span></div><div class="modal-b">
@@ -172,7 +192,7 @@
 
   // ---------- 录音 ----------
   async function recordDialog() {
-    const st = await api("/api/state");
+    const st = S.state || {};
     const m = modal(`<div class="modal-h">录音器<span class="x tb">✕</span></div><div class="modal-b">
       <div class="panel-row"><select id="recSource" ${st.recording ? "disabled" : ""}><option value="speakers">录制扬声器正在播放的声音（回环）</option><option value="mic">录制麦克风</option></select><button class="btn primary" id="recStart">${st.recording ? "停止并保存" : "⏺ 开始录音"}</button><button class="btn" id="recDiscard" style="display:${st.recording ? "" : "none"}">放弃</button></div>
       <div class="panel-row" style="margin-top:12px"><div class="rec-timer" id="recTime">00:00</div><div class="rec-meter"><div id="recPeak"></div></div></div>

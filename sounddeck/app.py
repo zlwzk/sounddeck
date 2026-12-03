@@ -170,6 +170,73 @@ class Tray:
                 pass
 
 
+class _DialogWorker:
+    """常驻 STA 线程 + WinForms 消息循环：原生文件对话框即时弹出。
+
+    pywebview 默认把每次 create_file_dialog 放到一个全新的 MTA 线程里跑，
+    每次都要冷启动 CLR / COM / shell 对话框，导致弹窗明显延迟。
+    这里在启动时预热一次，之后所有对话框复用同一 STA 线程，点开即现。
+    """
+
+    _inst = None
+    _lock = threading.Lock()
+
+    @classmethod
+    def instance(cls):
+        with cls._lock:
+            if cls._inst is None:
+                cls._inst = cls()
+            return cls._inst
+
+    def __init__(self) -> None:
+        self._ready = threading.Event()
+        self._err: Exception | None = None
+        self._form = None
+        self._Action = None
+        threading.Thread(target=self._run, daemon=True, name="sd-dialogs").start()
+
+    def _run(self) -> None:
+        try:
+            ctypes.windll.ole32.OleInitialize(None)  # STA：shell 文件对话框要求
+            import clr
+
+            clr.AddReference("System.Windows.Forms")
+            from System import Action
+            from System.Windows.Forms import Application, Form
+
+            self._Action = Action
+            self._form = Form()
+            _ = self._form.Handle  # 强制创建句柄，BeginInvoke 才可用
+            self._ready.set()
+            Application.Run()
+        except Exception as exc:  # 预热失败则回退到 pywebview 直连
+            self._err = exc
+            self._ready.set()
+
+    def call(self, fn, timeout: float = 600):
+        if not self._ready.wait(8):
+            raise RuntimeError("对话框线程未就绪")
+        if self._err is not None:
+            raise self._err
+        box: dict = {}
+        done = threading.Event()
+
+        def wrap():
+            try:
+                box["r"] = fn()
+            except Exception as exc:
+                box["e"] = exc
+            finally:
+                done.set()
+
+        self._form.BeginInvoke(self._Action(wrap))
+        if not done.wait(timeout):
+            raise TimeoutError("对话框超时")
+        if "e" in box:
+            raise box["e"]
+        return box.get("r")
+
+
 class NativeApi:
     """暴露给前端 window.pywebview.api 的原生能力：系统文件夹/文件/保存对话框、打开外链。"""
 
@@ -184,14 +251,34 @@ class NativeApi:
         for _ in range(50):
             if self.window is not None:
                 break
-            time.sleep(0.1)
+            time.sleep(0.05)
         if self.window is None:
             self._last_error = RuntimeError("主窗口尚未就绪，无法打开对话框")
             logs.error(self._last_error)
             return None
         try:
             t0 = time.time()
-            r = self.window.create_file_dialog(kind, *a, **kw)
+            directory = kw.get("directory", "") or ""
+            allow_multiple = kw.get("allow_multiple", False)
+            save_filename = kw.get("save_filename", "")
+            file_types = kw.get("file_types", ())
+            from webview.util import parse_file_type
+
+            for f in file_types:
+                parse_file_type(f)
+            if not os.path.exists(directory):
+                directory = ""
+            uid = self.window.uid
+            gui = self.window.gui
+
+            def job():
+                return gui.create_file_dialog(kind, directory, allow_multiple, save_filename, file_types, uid)
+
+            try:
+                r = _DialogWorker.instance().call(job)
+            except Exception as wexc:
+                logs.error("对话框线程不可用，回退直连", wexc)
+                r = self.window.create_file_dialog(kind, *a, **kw)
             logs.info("文件选择器 kind=%s 返回=%s (%.1fs)", kind, r, time.time() - t0)
             return r
         except Exception as exc:
@@ -442,7 +529,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--autostart", choices=["on", "off", "status"])
     parser.add_argument("--rc", help="执行 Remote Control 命令，例如 DoPlaySound(1)")
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--selftest-dialog", action="store_true", help="自检常驻对话框线程后退出")
     args = parser.parse_args(argv)
+
+    if args.selftest_dialog:
+        data_dir()
+        w = _DialogWorker.instance()
+        t0 = time.time()
+        r = w.call(lambda: 42, timeout=20)
+        warm = time.time() - t0
+        t0 = time.time()
+        r2 = w.call(lambda: "ok", timeout=5)
+        print(f"dialog-worker warmup={warm:.2f}s second={time.time() - t0:.3f}s result={r}/{r2} err={w._err}")
+        return 0 if (r == 42 and r2 == "ok" and w._err is None) else 1
 
     if args.autostart:
         if args.autostart == "status":
@@ -572,6 +671,8 @@ def main(argv: list[str] | None = None) -> int:
                 native.overlay_hide = overlay.hide
         except Exception:
             pass
+        # 预热常驻对话框线程：首次点开「浏览/另存为」即现，不再冷启动
+        threading.Thread(target=lambda: _DialogWorker.instance(), daemon=True, name="sd-dialog-prewarm").start()
         try:
             window.events.closing += on_closing
             window.events.closed += on_closed

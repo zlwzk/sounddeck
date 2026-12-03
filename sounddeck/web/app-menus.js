@@ -34,7 +34,7 @@
       { label: s.favorite ? "取消收藏" : "收藏", key: "Ctrl+D", action: () => api(`/api/sounds/${s.id}`, "PATCH", { favorite: !s.favorite }) },
       { label: "重命名（同步源文件）", key: "F2", action: () => startRename($(`tr[data-id="${s.id}"]`)) },
       { label: "替换音频…", action: async () => { const f = await pickFiles(); if (f?.[0]) { try { const r = await api(`/api/sounds/${s.id}/replace`, "POST", { path: f[0] }); toast("已替换音频", `${s.title} → ${r.filename}`, "ok"); loadLibrary(); } catch (e) { toast("替换失败", e.message, "err"); } } } },
-      { label: "导出为声音包…", action: async () => { const target = window.pywebview?.api?.pick_save ? await window.pywebview.api.pick_save(s.title + ".sdpack") : prompt("保存为（.sdpack）：", s.title + ".sdpack"); if (!target) return; try { const r = await api("/api/packs/export", "POST", { ids: [s.id], path: target }); toast("已导出声音包", r.path, "ok"); } catch (e) { toast("导出失败", e.message, "err"); } } },
+      { label: "导出为声音包…", action: async () => { const target = await pickSave(s.title + ".sdpack"); if (!target) return; try { const r = await api("/api/packs/export", "POST", { ids: [s.id], path: target }); toast("已导出声音包", r.path, "ok"); } catch (e) { toast("导出失败", e.message, "err"); } } },
       { label: "设置热键…", key: "Ctrl+H", action: () => hotkeyDialog(s) },
       { label: "清除热键", action: s.hotkey ? () => api(`/api/sounds/${s.id}`, "PATCH", { hotkey: null }) : null },
       { label: T("语音触发词…"), action: () => voiceTriggerDialog(s) },

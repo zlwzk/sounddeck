@@ -114,6 +114,7 @@
     bind();
     await loadLibrary();
     connect();
+    refreshDevices(); // 后台预热设备列表，设置/向导弹窗即时打开
     applyColumns(); renderTagBar();
     setTimeout(checkUpdateOnce, 2500); // 更新检查放后台，不拖慢首屏
     // 首次使用向导

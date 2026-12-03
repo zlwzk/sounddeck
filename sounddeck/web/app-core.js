@@ -22,8 +22,18 @@
 
   const S = {
     lib: null, state: null, ws: null, selected: new Set(), currentCat: null, search: "", page: 0, hotbarCollapsed: false, editing: null, timer: null,
-    sort: "", sortDir: 1, tags: new Set(), lang: "zh", preview: null, waveCache: new Map(), drawer: false,
+    sort: "", sortDir: 1, tags: new Set(), lang: "zh", preview: null, waveCache: new Map(), drawer: false, devCache: null,
   };
+
+  // 设备列表缓存：设置/向导弹窗先用缓存即时打开，再后台刷新，避免等待设备枚举造成弹窗延迟
+  async function refreshDevices(force) {
+    if (S.devCache && !force) return S.devCache;
+    try {
+      const [dev, recs] = await Promise.all([api("/api/devices"), api("/api/record-devices").catch(() => [])]);
+      S.devCache = { dev, recs };
+    } catch { S.devCache = S.devCache || { dev: { devices: [], mic: null }, recs: [] }; }
+    return S.devCache;
+  }
 
   // ---------- 多语言（中 / 英） ----------
   const I18N = {

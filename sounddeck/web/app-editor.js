@@ -67,7 +67,7 @@
     $("#edPlay", m).onclick = () => { const a = new Audio("/api/editor/file?path=" + encodeURIComponent(path)); a.play(); };
     $("#edPlaySel", m).onclick = () => { if (!sel) return; const a = new Audio("/api/editor/file?path=" + encodeURIComponent(path)); a.currentTime = sel[0]; a.play(); setTimeout(() => a.pause(), (sel[1] - sel[0]) * 1000); };
     $("#edSaveAs", m).onclick = async () => {
-      const target = window.pywebview?.api?.pick_save ? await window.pywebview.api.pick_save(s.title) : prompt("另存为路径：", s.path);
+      const target = await pickSave(s.title);
       if (!target) return;
       try { const fmt = $("#edFmt", m).value; const out = fmt ? target.replace(/\.[^.]+$/, "." + fmt) : target; await api("/api/editor", "POST", { path, op: "gain", args: { db: 0 }, out_path: out }); toast("已另存", out, "ok"); } catch (e) { toast("保存失败", e.message, "err"); }
     };
@@ -78,16 +78,18 @@
 
   // ---------- 连接中心 ----------
   async function connectDialog() {
-    const r = await api("/api/lan");
-    const qr = `/api/qr?text=${encodeURIComponent(r.qr)}`;
     const m = modal(`<div class="modal-h">手机遥控 · 连接中心<span class="x tb">✕</span></div><div class="modal-b">
-      <div class="qr"><img src="${qr}" alt="二维码" /><div class="urls">
+      <div class="qr"><img id="connQr" alt="二维码" style="visibility:hidden" /><div class="urls" id="connUrls"><div class="note">正在读取局域网地址…</div></div></div></div><div class="modal-f"><button class="btn" id="connClose">关闭</button></div>`, "sm");
+    $("#connClose", m).onclick = closeModal;
+    try {
+      const r = await api("/api/lan");
+      const img = $("#connQr", m); if (img) { img.src = `/api/qr?text=${encodeURIComponent(r.qr)}`; img.style.visibility = ""; }
+      const box = $("#connUrls", m); if (box) box.innerHTML = `
         <div class="note" style="margin:0 0 8px">手机与电脑连同一 Wi‑Fi（或连电脑热点），扫码即可打开遥控页；点浏览器「添加到主屏幕」就像 App 一样用，无需再打开网页。</div>
         ${r.addresses.map(([n, ip]) => `<div class="url"><code>http://${ip}:${r.port}/remote?token=${esc(r.token)}</code><button class="mini" data-copy="http://${ip}:${r.port}/remote?token=${esc(r.token)}">复制</button></div>`).join("") || `<div class="note">未检测到局域网地址</div>`}
         <div class="note" style="margin-top:8px">访问口令：<code>${esc(r.token)}</code>　端口：${r.port}</div>
-        <div class="note">电脑端所有功能都在本窗口完成，不会自动弹出浏览器。手机端页面是触控优化的大按钮遥控。</div>
-      </div></div></div><div class="modal-f"><button class="btn" id="connClose">关闭</button></div>`, "sm");
-    $$("[data-copy]", m).forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast("已复制", b.dataset.copy, "ok"); });
-    $("#connClose", m).onclick = closeModal;
+        <div class="note">电脑端所有功能都在本窗口完成，不会自动弹出浏览器。手机端页面是触控优化的大按钮遥控。</div>`;
+      $$("[data-copy]", m).forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast("已复制", b.dataset.copy, "ok"); });
+    } catch (e) { const box = $("#connUrls", m); if (box) box.innerHTML = `<div class="note" style="color:var(--danger)">${esc(e.message)}</div>`; }
   }
 
