@@ -129,6 +129,7 @@ class Engine:
         self._dev_cache_ts = 0.0
         self._dev_cache: Optional[list[dict]] = None
         self._DEV_TTL = 10.0
+        self._last_state_sig = ""
         self.recorders: list = []
         self.dec = 0
         self.current: Optional[dict] = None
@@ -823,6 +824,17 @@ class Engine:
         self._preview_stop.set()
 
     # ---------- 监控 ----------
+    def _state_sig(self) -> str:
+        """轻量状态指纹：仅用于判断空闲/暂停时状态是否真的变化，避免静态状态反复广播。"""
+        st = self.state()
+        sound = st.get("sound") or {}
+        return json.dumps(
+            [st.get("status"), st.get("mode"), st.get("by"), st.get("recording"),
+             st.get("micMuted"), st.get("repeat"), st.get("playMode"), sound.get("id"),
+             len(st.get("queue") or [])],
+            ensure_ascii=False,
+        )
+
     def _monitor_loop(self) -> None:
         last_emit = 0.0
         while True:
@@ -836,12 +848,18 @@ class Engine:
                 if ended:
                     self._on_ended()
                 now = time.time()
-                if now - last_emit > 0.1:
-                    last_emit = now
-                    # 仅在播放/暂停/录音时周期性推送状态（进度/电平在变化）；
-                    # 空闲时不再每 100ms 广播，省掉大量无谓的 WS 推送与前端重绘，降低整体卡顿。
-                    if self.status in ("playing", "paused") or self.recording:
+                sig = self._state_sig()
+                live = self.status == "playing" or self.recording
+                if live:
+                    # 播放/录音：进度与电平在变化，按 100ms 节奏实时推送
+                    if now - last_emit > 0.1:
+                        last_emit = now
+                        self._last_state_sig = sig
                         self.emit("state", self.state())
+                elif sig != self._last_state_sig:
+                    # 暂停/空闲：状态是静态的，仅在指纹变化（暂停、切模式、改音量、队列变动等）时推一次
+                    self._last_state_sig = sig
+                    self.emit("state", self.state())
             except Exception:
                 pass
 

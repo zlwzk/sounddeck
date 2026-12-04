@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import media, logs, lan, usb
@@ -1064,19 +1064,9 @@ class App:
             items = data if isinstance(data, list) else data.get("results", [])
             return {"results": [_uwu_normalize(r) for r in items]}
 
-        @api.post("/api/uwupad/download")
-        async def uwupad_download(request: Request):
-            body = await request.json()
-            sid = body.get("id")
-            if sid is None:
-                raise HTTPException(400, "缺少声音 id")
+        def _uwu_cdn_bytes(sid) -> tuple[bytes, str]:
+            """取 UwUpad 声音的 CDN 音频字节与扩展名；禁用自动重定向，手动取直链后二次带头取流。"""
             import urllib.request, urllib.error
-            ext = (body.get("extension") or "mp3").lower().strip(".") or "mp3"
-            out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings")) / "uwupad"
-            out_dir.mkdir(parents=True, exist_ok=True)
-            safe = re.sub(r'[\\/:*?"<>|]+', "_", str(body.get("name") or f"uwupad-{sid}")).strip() or "sound"
-            out = out_dir / f"{safe}-{sid}.{ext}"
-            # 禁用自动重定向：urllib 跨域跳转会丢掉浏览器头，CDN 随即断开连接；手动取 Location 后二次带头取流
             class _NoRedirect(urllib.request.HTTPRedirectHandler):
                 def redirect_request(self, *args, **kwargs):
                     return None
@@ -1091,7 +1081,35 @@ class App:
                         raise HTTPException(502, "UwUpad 下载端点未返回直链")
                 req = urllib.request.Request(location, headers={**_uwu_headers(), "Referer": "https://uwupad.me/", "Accept": "audio/*"})
                 with urllib.request.urlopen(req, timeout=30) as resp:
-                    data = resp.read()
+                    ctype = resp.headers.get("Content-Type", "audio/mpeg")
+                    return resp.read(), ctype
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(502, f"UwUpad 取流失败：{exc}")
+
+        @api.get("/api/uwupad/preview/{sid}")
+        async def uwupad_preview(sid):
+            # 试听代理：后端取流后回传浏览器，规避跨域与防盗链；不入库
+            data, ctype = await asyncio.to_thread(_uwu_cdn_bytes, sid)
+            if not data or len(data) < 1000:
+                raise HTTPException(502, "试听内容过小或已损坏")
+            return Response(content=data, media_type=ctype or "audio/mpeg",
+                            headers={"Cache-Control": "no-store"})
+
+        @api.post("/api/uwupad/download")
+        async def uwupad_download(request: Request):
+            body = await request.json()
+            sid = body.get("id")
+            if sid is None:
+                raise HTTPException(400, "缺少声音 id")
+            ext = (body.get("extension") or "mp3").lower().strip(".") or "mp3"
+            out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings")) / "uwupad"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r'[\\/:*?"<>|]+', "_", str(body.get("name") or f"uwupad-{sid}")).strip() or "sound"
+            out = out_dir / f"{safe}-{sid}.{ext}"
+            try:
+                data, _ctype = await asyncio.to_thread(_uwu_cdn_bytes, sid)
             except HTTPException:
                 raise
             except Exception as exc:
@@ -1834,4 +1852,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"

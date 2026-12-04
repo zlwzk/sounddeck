@@ -13,8 +13,18 @@
     $("#btnPlayPause").classList.toggle("on", st.status === "playing");
     $("#btnRepeat").classList.toggle("on", !!st.repeat);
     $("#btnContinue").classList.toggle("on", !!st.continue);
-    if (st.sound) $("#nowPlaying").textContent = `${st.sound.title}${st.mode === "mic" ? "  · 仅麦克风" : st.mode === "speakers" ? "  · 仅扬声器" : ""}`;
-    else if (st.status === "stopped") $("#nowPlaying").textContent = "未播放";
+    const by = st.by || "ui";
+    const srcMap = { ui: "界面", hotkey: "热键", remote: "遥控", workflow: "工作流", preview: "试听", voice: "🎙 语音触发" };
+    const badge = $("#nowSrc");
+    if (st.sound) {
+      $("#nowTitle").textContent = `${st.sound.title}${st.mode === "mic" ? "  · 仅麦克风" : st.mode === "speakers" ? "  · 仅扬声器" : ""}`;
+      badge.textContent = srcMap[by] || by;
+      badge.classList.toggle("voice", by === "voice");
+      badge.hidden = by === "ui";
+    } else if (st.status === "stopped") {
+      $("#nowTitle").textContent = "未播放";
+      badge.hidden = true;
+    }
     $("#spkVol").value = Math.round((st.speakerVolume ?? 1) * 100);
     $("#micVol").value = Math.round((st.micVolume ?? 1) * 100);
     $("#micLevel").style.height = Math.min(100, st.level * 130) + "%";

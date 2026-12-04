@@ -49,6 +49,8 @@ button { cursor: pointer; }
 .seek-fill.mic { background: var(--seek-mic); }
 .seek-level { position: absolute; right: 0; top: 0; bottom: 0; width: 0; background: rgba(255,255,255,.18); }
 .now { max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); font-size: 12px; }
+.src-badge { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 11px; color: #fff; background: linear-gradient(135deg, #7c5cff, #4f8cff); white-space: nowrap; }
+.src-badge.voice { background: linear-gradient(135deg, #22c55e, #16a34a); }
 .meters { display: flex; gap: 10px; align-items: center; flex-shrink: 0; } .statusbar .meters { gap: 6px; } .statusbar .vol input[type=range] { width: 70px; }
 .vol { display: flex; align-items: center; gap: 6px; position: relative; }
 .vol input[type=range] { width: 78px; }

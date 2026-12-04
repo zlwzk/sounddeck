@@ -10,7 +10,7 @@
 <div id="app" class="app">
   <!-- 顶部传输栏 -->
   <header class="transport">
-    <div class="brand"><span class="logo">▶</span><span class="brand-name">SoundDeck</span><span class="ver-badge">v1.5.0</span></div>
+    <div class="brand"><span class="logo">▶</span><span class="brand-name">SoundDeck</span><span class="ver-badge">v1.6.0</span></div>
     <div class="t-buttons">
       <button class="tb" id="btnPrev" title="上一首 (Ctrl+←)">⏮</button>
       <button class="tb primary" id="btnPlayPause" title="播放 / 暂停 (Space)">▶</button>
@@ -24,7 +24,7 @@
       <div class="seekbar" id="seekbar"><div class="seek-fill" id="seekFill"></div><div class="seek-level" id="seekLevel"></div></div>
       <span class="time" id="timeDur">00:00</span>
     </div>
-    <div class="now" id="nowPlaying" title="">未播放</div>
+    <div class="now" id="nowPlaying" title=""><span id="nowTitle"></span><span class="src-badge" id="nowSrc" hidden></span></div>
     <div class="toggles">
       <button class="pill" id="modeBtn" title="播放模式：点击切换">双路</button>
       <button class="pill" id="hotkeyBtn" title="全局热键开关">⌨ 热键</button>

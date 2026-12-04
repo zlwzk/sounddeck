@@ -28,6 +28,8 @@
   .pc { background:var(--bg2); padding:8px 14px 12px; border-bottom:1px solid var(--line); }
   .now { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:22px; }
   .now small { color:var(--fg2); font-weight:400; margin-left:6px; font-size:12px; }
+  .src-badge { display:inline-flex; align-items:center; margin-left:6px; padding:1px 7px; border-radius:9px; font-size:11px; color:#fff; background:linear-gradient(135deg,#7c5cff,#4f8cff); }
+  .src-badge.voice { background:linear-gradient(135deg,#22c55e,#16a34a); }
   .seek { height:22px; display:flex; align-items:center; touch-action:none; }
   .seek .bar { position:relative; flex:1; height:6px; border-radius:3px; background:var(--bg3); }
   .seek .bar i { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:3px; background:var(--accent); }
@@ -348,7 +350,10 @@ async function renderQueue() {
 function render() {
   if (!state) return;
   const idle = T("idle");
-  $("#now").innerHTML = state.sound ? `<span class="ttl">${esc(state.sound.title)}</span><small>${fmt(state.positionMs)} / ${fmt(state.durationMs)}${state.queue?.length?` · ☰ ${state.queue.length}`:""}${state.workflow?` · ⚙ ${esc(state.workflow.name||"")}`:""}</small>` : idle;
+  const by = state.by || "ui";
+  const srcMap = { ui: "", hotkey: "热键", remote: "遥控", workflow: "工作流", preview: "试听", voice: "🎙 语音" };
+  const badge = by !== "ui" ? `<span class="src-badge ${by === "voice" ? "voice" : ""}">${esc(srcMap[by] || by)}</span>` : "";
+  $("#now").innerHTML = state.sound ? `<span class="ttl">${esc(state.sound.title)}</span>${badge}<small>${fmt(state.positionMs)} / ${fmt(state.durationMs)}${state.queue?.length?` · ☰ ${state.queue.length}`:""}${state.workflow?` · ⚙ ${esc(state.workflow.name||"")}`:""}</small>` : idle;
   const pct = state.durationMs ? Math.min(100, state.positionMs/state.durationMs*100) : 0;
   $("#seekFill").style.width = pct + "%"; $("#seekThumb").style.left = pct + "%";
   $("#seekFill").style.background = state.playMode === "speakers" ? "var(--accent)" : "var(--mic)";
@@ -421,7 +426,7 @@ $("#ttsVoices").onclick = e => { const t = e.target.closest("[data-v]"); if (t) 
 async function ttsGen(add) {
   const text = $("#ttsText").value.trim(); if (!text) return;
   const b = add ? $("#ttsAdd") : $("#ttsPlay"); b.disabled = true;
-  try { const r = await api("/api/tts", "POST", { text, voice: voiceSel, add }); if (!add && r.path) new Audio("/api/editor/file?path=" + encodeURIComponent(r.path)).play(); $("#ttsText").value = ""; if (add) { await load(); renderAll(); } } catch (e) { alert(e.message); }
+  try { const r = await api("/api/tts", "POST", { text, voice: voiceSel, add }); if (!add && r.path) new Audio("/api/editor/file?path=" + encodeURIComponent(r.path)).play(); $("#ttsText").value = ""; if (add) { await load(); renderAll(); } } catch (e) { toast(lang === "en" ? "TTS failed" : "语音合成失败", e.message, "err"); }
   b.disabled = false;
 }
 $("#ttsPlay").onclick = () => ttsGen(false);
@@ -541,22 +546,52 @@ $("#catEdit").onclick = () => {
 
 /* 动作面板 */
 function inHotbar(sid) { return (lib.data.hotbar.pages || []).some(p => p.includes(sid)); }
+
+function pickSheet(title, options, onPick) {
+  $("#sheetT").textContent = title;
+  $("#sheetBody").innerHTML = options.map((o, i) => `<button class="o" data-i="${i}">${esc(o.label)}</button>`).join("");
+  $("#sheetBody").onclick = async e => { const b = e.target.closest("[data-i]"); if (!b) return; closeSheet(); await onPick(options[+b.dataset.i].value); };
+  $("#sheet").classList.add("show"); $("#mask").classList.add("show");
+}
+
+function catPicker(s) {
+  const opts = [{ label: lang === "en" ? "Uncategorized" : "未分类", value: null }];
+  const walk = (l, d) => (l || []).forEach(c => { opts.push({ label: "　".repeat(d) + c.name, value: c.id }); walk(c.children || [], d + 1); });
+  walk(lib.categories, 0);
+  pickSheet(lang === "en" ? "Move to category" : "移动到分类", opts, async cid => {
+    await api(`/api/sounds/${s.id}`, "PATCH", { categoryId: cid });
+    await load(); renderAll();
+  });
+}
+
 function openSheet(sid) {
   const s = byId(sid); if (!s) return;
   $("#sheetT").textContent = s.title;
   const hb = inHotbar(sid);
+  const groups = lib.groups || [];
   const o = [
     ["play", () => play(s)],
     ["nextPlay", () => api(`/api/sounds/${sid}/queue`, "POST", {next:true}).then(renderQueue)],
     ["addQueue", () => api(`/api/sounds/${sid}/queue`, "POST", {next:false}).then(renderQueue)],
     [s.favorite ? "favOff" : "favOn", () => api(`/api/sounds/${sid}`, "PATCH", {favorite: !s.favorite}).then(load)],
     ["editProps", () => editSheet(s)],
+    ["moveCat", () => catPicker(s)],
+    ...groups.map(g => [(g.soundIds || []).includes(sid) ? "grpOff" : "grpOn", g.name, () => api(`/api/groups/${g.id}/toggle`, "POST", {soundId: sid}).then(load)]),
     [hb ? "hbOff" : "hbOn", () => (hb ? api("/api/hotbar/remove", "POST", {soundId: sid}) : api("/api/hotbar/add", "POST", {soundId: sid})).then(load)],
     ["stopAll", () => api("/api/player/stop_all", "POST", {})],
     ["cancel", () => {}],
   ];
-  $("#sheetBody").innerHTML = o.map(([k], i) => `<button class="o ${k==="stopAll"?"red":""}" data-i="${i}">${esc(k==="editProps" ? (lang==="en"?"✏ Edit properties":"✏ 编辑属性") : k==="hbOn" ? "⭐ 加入热栏" : k==="hbOff" ? "✕ 移出热栏" : T(k))}</button>`).join("");
-  $("#sheetBody").onclick = async e => { const b = e.target.closest("[data-i]"); if (!b) return; closeSheet(); await o[+b.dataset.i][1](); };
+  const label = k => {
+    if (k === "editProps") return lang === "en" ? "✏ Edit properties" : "✏ 编辑属性";
+    if (k === "moveCat") return "📁 " + (lang === "en" ? "Move to category" : "移动到分类");
+    if (k === "grpOn") return "＋ 加入分组：" + o[o.findIndex(x => x[0] === k)][1];
+    if (k === "grpOff") return "✓ 移出分组：" + o[o.findIndex(x => x[0] === k)][1];
+    if (k === "hbOn") return "⭐ 加入热栏";
+    if (k === "hbOff") return "✕ 移出热栏";
+    return T(k);
+  };
+  $("#sheetBody").innerHTML = o.map(([k], i) => `<button class="o ${k==="stopAll"?"red":""}" data-i="${i}">${esc(label(k))}</button>`).join("");
+  $("#sheetBody").onclick = async e => { const b = e.target.closest("[data-i]"); if (!b) return; closeSheet(); await o[+b.dataset.i][2](); };
   $("#sheet").classList.add("show"); $("#mask").classList.add("show");
 }
 

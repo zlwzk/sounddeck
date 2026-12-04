@@ -3,9 +3,18 @@
 > **Soundpad 全功能复刻 + 升级版**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.5.0-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.0-4f8cff)
 
 ---
+
+## ✨ v1.6.0 新增
+
+- **后端精简与分级节流**：移除未使用的 pycaw 依赖与打包隐藏导入，缩小安装体积；状态广播按播放 / 录音实时推送、暂停 / 空闲仅在状态变化时推送，减少无谓 WS 推送与前端重绘；音频设备枚举沿用 10 秒 TTL 缓存。
+- **遥控体验收口**：TTS 失败提示并入统一 toast（去除残留弹窗）；长按菜单收纳「移动到分类」「加入 / 移出分组」等库管理动作。
+- **UwUpad 列表试听**：音效市场新增不入库先试听的代理取流端点，浏览器直接播放预览。
+- **远期适配器框架**：内置 `BaseAdapter` + 注册表与能力门控骨架，预留 OBS 场景、Spotify 播放等第三方目标接入位（占位驱动，不含真实连接）。
+- **语音触发命中回显**：播放状态条与遥控状态均标注触发来源（界面 / 热键 / 遥控 / 工作流 / 试听 / 🎙 语音触发），语音命中时全局弹出带来源标识的提示。
+- **测试迁入 pytest**：既有独立脚本整合为 pytest 套件，并为分组、批量标签、历史明细、分类移动、缓存自检、适配器框架等新能力补自动化断言。
 
 ## ✨ v1.5.0 新增
 
@@ -119,7 +128,7 @@
 | | 首次使用向导 | 主题语言 → 虚拟麦 → 第一个文件夹 → 第一个热键 → 完成 |
 | | 中 / 英多语言 | 顶栏一键切换，手机遥控页同步 |
 | **手机遥控** | 热栏页 + 搜索 + 队列 | 底部五页：热栏 / 分类（含收藏、全部）/ 搜索（拼音、标签、排序）/ 队列与任务流 / 设置；长按出「下一首 / 入队 / 收藏」；可拖动进度、麦克风静音、触感反馈 |
-| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.5.0.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
+| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.6.0.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
 
 > 已知取舍：「把文件拖到桌面任意位置按住 Alt 即入库」需要全局拖放钩子，Windows 不允许拦截其他程序的拖放，因此改为**拖到常驻悬浮窗即入库**。
 
@@ -160,7 +169,7 @@
 
 ## 二、安装与首次使用
 
-1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.5.0.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
+1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.6.0.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
 2. **安装虚拟声卡**（只需一次，免费）：[VB-Audio Virtual Cable](https://vb-audio.com/Cable/) → 重启。首次启动的向导会引导你完成后续步骤。
 3. 运行 SoundDeck：
    - 「添加文件夹库」选择你的音效/游戏目录（例如游戏 `sound` 目录），自动识别并显示时长。
