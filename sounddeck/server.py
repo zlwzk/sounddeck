@@ -727,6 +727,12 @@ class App:
                 await asyncio.to_thread(self.overlay.toggle)
             return {"visible": bool(self.overlay and self.overlay.visible)}
 
+        @api.post("/api/overlay/hide")
+        async def overlay_hide(request: Request):
+            if self.overlay:
+                await asyncio.to_thread(self.overlay.hide)
+            return {"visible": False}
+
         @api.post("/api/editor/slice")
         async def editor_slice(request: Request):
             body = await request.json()
@@ -1627,4 +1633,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"

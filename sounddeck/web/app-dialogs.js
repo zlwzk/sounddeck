@@ -61,7 +61,7 @@
     const ids = batchIds(); if (!ids.length) return;
     for (const id of ids) await api(`/api/sounds/${id}`, "PATCH", { categoryId: cid });
     S.selected.clear(); loadLibrary(); renderBatchBar();
-    toast("已移动", `${ids.length} 个 → ${(S.lib.categories.find((c) => c.id === cid) || {}).name || ""}`, "ok");
+    toast("已移动", `${ids.length} 个 → ${(catById(cid) || {}).name || ""}`, "ok");
   }
   function moveDialog(ids) {
     const cats = S.lib.categories || [];

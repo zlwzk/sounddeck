@@ -266,6 +266,7 @@ class Library:
             return [
                 {
                     "id": c["id"], "name": c["name"], "icon": c.get("icon", "folder"), "color": c.get("color"),
+                    "parentId": c.get("parentId"),
                     "hotkey": c.get("hotkey"), "count": count_rec(c["id"]), "children": build(c["id"]),
                 }
                 for c in self.data["categories"]

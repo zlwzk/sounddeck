@@ -169,6 +169,18 @@ class Tray:
             except Exception:
                 pass
 
+    def stop(self) -> None:
+        """退出时显式移除托盘图标并停止消息循环，避免系统托盘残留僵尸图标。"""
+        try:
+            if self.icon is not None:
+                try:
+                    self.icon.visible = False
+                except Exception:
+                    pass
+                self.icon.stop()
+        except Exception:
+            pass
+
 
 class _DialogWorker:
     """常驻 STA 线程 + WinForms 消息循环：原生文件对话框即时弹出。
@@ -596,6 +608,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def on_quit() -> None:
         quit_event.set()
+        if tray is not None:
+            tray.stop()
         if window is not None:
             try:
                 window.destroy()
@@ -685,6 +699,11 @@ def main(argv: list[str] | None = None) -> int:
         while not quit_event.is_set():
             quit_event.wait(0.5)
 
+    try:
+        if tray is not None:
+            tray.stop()
+    except Exception:
+        pass
     try:
         app.engine.shutdown()
         if app.hotkeys:

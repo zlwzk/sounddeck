@@ -98,9 +98,24 @@
     $("#ppVol", m).oninput = (e) => { $("#ppVolV", m).textContent = e.target.value + "%"; };
     $("#ppSave", m).onclick = async () => { const patch = { tags: $("#ppTags", m).value.split(",").map((x) => x.trim()).filter(Boolean), playMode: $("#ppMode", m).value || null, voiceTrigger: $("#ppVoice", m).value.trim(), volume: $("#ppVolUse", m).value === "1" ? +$("#ppVol", m).value / 100 : null }; const r = await api(`/api/sounds/${s.id}`, "PATCH", patch); Object.assign(s, r); renderTable(); renderTagBar(); closeModal(); };
   }
+  function catFlatMap() {
+    const map = {};
+    const walk = (list) => (list || []).forEach((c) => { map[c.id] = c; if (c.children?.length) walk(c.children); });
+    walk(S.lib?.categories || []);
+    return map;
+  }
+  function catById(cid) { return catFlatMap()[cid]; }
+  function catPathName(cid) {
+    const map = catFlatMap(); const chain = []; let cur = map[cid];
+    let guard = 0;
+    while (cur && guard++ < 32) { chain.unshift(cur.name); cur = cur.parentId ? map[cur.parentId] : null; }
+    return chain.join(" / ");
+  }
   function catIds(cid) {
     const out = new Set([cid]);
-    const walk = (list) => list.forEach((c) => { if (out.has(c.parentId)) { out.add(c.id); walk(list.filter((x) => x.parentId === c.id)); } });
+    const walk = (list) => (list || []).forEach((c) => {
+      if (out.has(c.id)) { out.add(c.id); walk(c.children); } else walk(c.children);
+    });
     walk(S.lib.categories);
     return out;
   }
@@ -120,7 +135,8 @@
   }
   function renderCat(c, depth) {
     const hk = c.hotkey ? `<span class="hk">${esc(hkLabel(c.hotkey))}</span>` : "";
-    let h = `<div class="side-item ${depth ? "child" : ""}" data-cat="${c.id}"><span class="dot" style="--c:${esc(c.color || "#4f8cff")}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span>${hk}<span class="cnt">${c.count}</span></div>`;
+    const path = catPathName(c.id);
+    let h = `<div class="side-item ${depth ? "child" : ""}" data-cat="${c.id}" title="${esc(path)}" style="padding-left:${10 + depth * 16}px"><span class="dot" style="--c:${esc(c.color || "#4f8cff")}"></span><span class="tree-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span>${hk}<span class="cnt">${c.count}</span></div>`;
     if (c.children?.length) h += c.children.map((s) => renderCat(s, depth + 1)).join("");
     return h;
   }
@@ -162,6 +178,7 @@
   function rowHtml(s, i) {
     const hk = s.hotkey ? `<span class="hk" data-hk="${s.id}">${esc(hkLabel(s.hotkey))}</span>` : `<span class="hk" data-hk="${s.id}" style="opacity:.45">${T("设置")}</span>`;
     const folder = s.path.split(/[\\/]/).slice(-2, -1)[0] || "";
+    const catChain = catPathName(s.categoryId) || folder;
     const dur = s.durationMs ? `<span class="dur ${s.isVideo ? "video" : ""}" title="${s.isVideo ? (S.lang === "en" ? "Video (audio auto-extracted)" : "视频文件（自动提取音轨）") : "音频"}">${fmt(s.durationMs)}</span>` : `<span class="dur" style="opacity:.5">--:--</span>`;
     const tags = (s.tags || []).map((t) => `<span class="tag" data-tagjump="${esc(t)}" style="padding:0 6px;font-size:10px;line-height:15px">${esc(t)}</span>`).join("");
     const badges = `${s.volume != null ? `<span class="badge vol" title="${S.lang === "en" ? "Custom volume" : "单独音量"} ${Math.round(s.volume * 100)}%">${Math.round(s.volume * 100)}%</span>` : ""}${s.playMode ? `<span class="badge mode-${s.playMode}">${{ mic: "🎙", speakers: "🔊", both: "🎙🔊" }[s.playMode]}</span>` : ""}`;
@@ -174,7 +191,7 @@
       <td class="c-hotkey" data-col="hotkey">${hk}</td>
       <td class="c-count" data-col="playcount">${s.playCount || 0}</td>
       <td class="c-added" data-col="added" style="color:var(--fg-3);font-size:11px">${added}</td>
-      <td class="c-path" data-col="path" title="${esc(s.path)}">${esc(folder)}</td></tr>`;
+      <td class="c-path" data-col="path" title="${esc(s.path)}">${esc(catChain)}</td></tr>`;
   }
   function updateRow(sound) {
     if (!sound) return loadLibrary();
