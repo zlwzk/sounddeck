@@ -3,9 +3,17 @@
 > **Soundpad 全功能复刻 + 升级版**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.4.2-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.5.0-4f8cff)
 
 ---
+
+## ✨ v1.5.0 新增
+
+- **UwUpad 音效市场接入**：市场弹窗新增 UwUpad 数据源（社区音效、无需 Key）；后端代理取流规避浏览器跨域与防盗链，展示点赞 / 下载量，一键下载入库并标注来源。
+- **音频设备枚举 TTL 缓存**：设备列表 10 秒内复用缓存，避免反复枚举 WASAPI 设备造成卡顿；输出通道仍按设备变化才重建。
+- **缓存健康度面板**：设置页新增「缓存与日志」标签，集中展示命中率、命中 / 未命中、库内缺失、损坏缓存与上次自检时间；一键自检、清理，结果直接落界面。
+- **日志面板强化**：内置日志查看弹窗，尾部 300 行可刷新浏览；保留「打开日志文件夹」入口。
+- **统一反馈**：遥控页 toast 升级为标题 + 描述 + 成功 / 失败 / 警告配色，与桌面端一致。
 
 ## ✨ v1.4.2 新增
 
@@ -111,7 +119,7 @@
 | | 首次使用向导 | 主题语言 → 虚拟麦 → 第一个文件夹 → 第一个热键 → 完成 |
 | | 中 / 英多语言 | 顶栏一键切换，手机遥控页同步 |
 | **手机遥控** | 热栏页 + 搜索 + 队列 | 底部五页：热栏 / 分类（含收藏、全部）/ 搜索（拼音、标签、排序）/ 队列与任务流 / 设置；长按出「下一首 / 入队 / 收藏」；可拖动进度、麦克风静音、触感反馈 |
-| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.4.2.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
+| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.5.0.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
 
 > 已知取舍：「把文件拖到桌面任意位置按住 Alt 即入库」需要全局拖放钩子，Windows 不允许拦截其他程序的拖放，因此改为**拖到常驻悬浮窗即入库**。
 
@@ -152,7 +160,7 @@
 
 ## 二、安装与首次使用
 
-1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.4.2.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
+1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.5.0.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
 2. **安装虚拟声卡**（只需一次，免费）：[VB-Audio Virtual Cable](https://vb-audio.com/Cable/) → 重启。首次启动的向导会引导你完成后续步骤。
 3. 运行 SoundDeck：
    - 「添加文件夹库」选择你的音效/游戏目录（例如游戏 `sound` 目录），自动识别并显示时长。

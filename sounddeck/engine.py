@@ -125,6 +125,10 @@ class Engine:
         self.outputs: dict[str, WasapiOutput] = {}
         self.split: dict[str, int] = {}
         self.devices: list[dict] = []
+        # 设备枚举 TTL 缓存：避免每次打开设置/刷新都重复枚举音频设备（枚举开销偏高）
+        self._dev_cache_ts = 0.0
+        self._dev_cache: Optional[list[dict]] = None
+        self._DEV_TTL = 10.0
         self.recorders: list = []
         self.dec = 0
         self.current: Optional[dict] = None
@@ -170,8 +174,15 @@ class Engine:
                 pass
 
     # ---------- 设备 ----------
-    def refresh_devices(self) -> None:
+    def refresh_devices(self, force: bool = False) -> None:
+        """刷新音频设备列表；10 秒 TTL 内复用缓存，force 强制重新枚举。"""
+        now = time.time()
+        if not force and self._dev_cache is not None and now - self._dev_cache_ts < self._DEV_TTL:
+            self.devices = self._dev_cache
+            return
         self.devices = self.bass.wasapi_devices()
+        self._dev_cache = self.devices
+        self._dev_cache_ts = now
 
     def _pick_devices(self) -> tuple[Optional[dict], Optional[dict]]:
         s = self.lib.settings

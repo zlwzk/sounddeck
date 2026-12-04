@@ -9,3 +9,5 @@ tests/data/
 .DS_Store
 Thumbs.db
 models/
+build_*.log
+iscc_*.log

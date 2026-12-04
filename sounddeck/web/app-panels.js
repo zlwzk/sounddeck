@@ -113,23 +113,53 @@
   // ---------- 音效库市场（Freesound） ----------
   async function marketDialog() {
     const key = S.lib.settings.market?.freesound_key || "";
-    const m = modal(`<div class="modal-h">Freesound ${S.lang === "en" ? "library" : "音效库"}<span class="x tb">✕</span></div><div class="modal-b">
-      <div class="field"><label>API Key</label><div class="v"><input type="text" id="mkKey" value="${esc(key)}" placeholder="${S.lang === "en" ? "Free key from freesound.org/apiv2/apply" : "在 freesound.org/apiv2/apply 免费申请"}"><button class="btn" id="mkSaveKey">${S.lang === "en" ? "Save" : "保存"}</button></div></div>
+    const m = modal(`<div class="modal-h">${S.lang === "en" ? "Sound market" : "音效市场"}<span class="x tb">✕</span></div><div class="modal-b">
+      <div class="field"><label>${S.lang === "en" ? "Source" : "数据源"}</label><div class="v">
+        <select id="mkSrc">
+          <option value="freesound">Freesound</option>
+          <option value="uwupad">UwUpad</option>
+        </select></div></div>
+      <div class="field" id="mkKeyRow"><label>API Key</label><div class="v"><input type="text" id="mkKey" value="${esc(key)}" placeholder="${S.lang === "en" ? "Free key from freesound.org/apiv2/apply" : "在 freesound.org/apiv2/apply 免费申请"}"><button class="btn" id="mkSaveKey">${S.lang === "en" ? "Save" : "保存"}</button></div></div>
       <div class="field"><label>${S.lang === "en" ? "Search" : "搜索"}</label><div class="v"><input type="text" id="mkQ" placeholder="${S.lang === "en" ? "e.g. applause, laugh, ding" : "例如：applause, laugh, ding"}" value="applause"><button class="btn primary" id="mkGo">${S.lang === "en" ? "Search" : "搜索"}</button></div></div>
       <div id="mkResults"><div class="note">${S.lang === "en" ? "Downloads go to your recordings folder and are added to the library. Preview MP3 (128k) from Freesound." : "下载的音效保存到录音目录并自动加入库（Freesound 预览 MP3 128k，CC 授权，请遵守各音效许可）。"}</div></div></div>`, "lg");
-    $("#mkSaveKey", m).onclick = () => api("/api/settings", "POST", { market: { freesound_key: $("#mkKey", m).value.trim() } }).then(() => { S.lib.settings.market = { freesound_key: $("#mkKey", m).value.trim() }; toast(S.lang === "en" ? "Saved" : "已保存"); });
+    const en = S.lang === "en";
+    let src = "freesound";
+    $("#mkSaveKey", m).onclick = () => api("/api/settings", "POST", { market: { freesound_key: $("#mkKey", m).value.trim() } }).then(() => { S.lib.settings.market = { freesound_key: $("#mkKey", m).value.trim() }; toast(en ? "Saved" : "已保存"); });
+    $("#mkSrc", m).onchange = () => {
+      src = $("#mkSrc", m).value;
+      $("#mkKeyRow", m).style.display = src === "freesound" ? "" : "none";
+      $("#mkQ", m).value = "";
+      $("#mkResults", m).innerHTML = `<div class="note">${src === "uwupad" ? (en ? "UwUpad: community sound effects, no key required." : "UwUpad：社区音效，无需 Key。") : (en ? "Downloads go to your recordings folder and are added to the library." : "下载的音效保存到录音目录并自动加入库。")}</div>`;
+    };
     $("#mkGo", m).onclick = async () => {
-      const box = $("#mkResults", m); box.innerHTML = `<div class="note">${S.lang === "en" ? "Searching…" : "搜索中…"}</div>`;
+      const box = $("#mkResults", m); box.innerHTML = `<div class="note">${en ? "Searching…" : "搜索中…"}</div>`;
       try {
-        const r = await api(`/api/market/search?q=${encodeURIComponent($("#mkQ", m).value)}`);
-        box.innerHTML = r.results.map((x) => `<div class="q-item"><span class="t">${esc(x.name)} <span class="hint">${esc(x.user)} · ${x.duration}s · ${esc(x.license)}</span></span><button class="btn" data-mkprev="${esc(x.preview)}">▶</button><button class="btn primary" data-mkdl="${x.id}" data-name="${esc(x.name)}">⇩</button></div>`).join("") || `<div class="note">${S.lang === "en" ? "No results" : "没有结果"}</div>`;
+        const q = $("#mkQ", m).value;
+        const r = src === "uwupad"
+          ? await api(`/api/uwupad/search?q=${encodeURIComponent(q)}`)
+          : await api(`/api/market/search?q=${encodeURIComponent(q)}`);
+        box.innerHTML = (r.results || []).map((x) => {
+          const meta = src === "uwupad"
+            ? `${esc(x.user)} · ${x.duration}s · ♥${x.likes} · ⇩${x.downloads}`
+            : `${esc(x.user)} · ${x.duration}s · ${esc(x.license)}`;
+          const prev = src === "uwupad" ? "" : `<button class="btn" data-mkprev="${esc(x.preview)}">▶</button>`;
+          return `<div class="q-item"><span class="t">${esc(x.name)} <span class="hint">${meta}</span></span>${prev}<button class="btn primary" data-mkdl="${x.id}" data-name="${esc(x.name)}" data-ext="${esc(x.extension || "mp3")}">⇩</button></div>`;
+        }).join("") || `<div class="note">${en ? "No results" : "没有结果"}</div>`;
       } catch (e) { box.innerHTML = `<div class="note" style="color:var(--danger)">${esc(e.message)}</div>`; }
     };
     let cur = null;
     m.onclick = async (e) => {
       const p = e.target.closest("[data-mkprev]"); if (p) { cur?.pause(); cur = new Audio(p.dataset.mkprev); cur.volume = 0.5; cur.play(); return; }
-      const d = e.target.closest("[data-mkdl]"); if (d) { d.disabled = true; d.textContent = "…"; try { const r = await api("/api/market/download", "POST", { id: d.dataset.mkdl, name: d.dataset.name }); toast(S.lang === "en" ? "Added" : "已加入库", r.title, "ok"); d.textContent = "✓"; } catch (err) { toast(S.lang === "en" ? "Download failed" : "下载失败", err.message, "err"); d.disabled = false; d.textContent = "⇩"; } }
+      const d = e.target.closest("[data-mkdl]"); if (d) {
+        d.disabled = true; d.textContent = "…";
+        try {
+          const url = src === "uwupad" ? "/api/uwupad/download" : "/api/market/download";
+          const payload = src === "uwupad" ? { id: d.dataset.mkdl, name: d.dataset.name, extension: d.dataset.ext } : { id: d.dataset.mkdl, name: d.dataset.name };
+          const r = await api(url, "POST", payload);
+          toast(en ? "Added" : "已加入库", r.title, "ok"); d.textContent = "✓";
+        } catch (err) { toast(en ? "Download failed" : "下载失败", err.message, "err"); d.disabled = false; d.textContent = "⇩"; }
+      }
     };
-    if (key) $("#mkGo", m).click();
+    if (src === "freesound" && key) $("#mkGo", m).click();
   }
 

@@ -39,7 +39,7 @@
     let dev = S.devCache?.dev || { devices: [], mic: null };
     let recs = S.devCache?.recs || [];
     const opt = (list, cur, key = "id", name = "name") => list.map((d) => `<option value="${esc(d[key])}" ${d[key] === cur ? "selected" : ""}>${esc(d[name])}</option>`).join("");
-    const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["voice", T("语音触发")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["about", T("关于")]];
+    const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["voice", T("语音触发")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["storage", T("缓存与日志")], ["about", T("关于")]];
     const m = modal(`<div class="modal-h">设置<span class="x tb">✕</span></div><div class="tabs">${tabs.map(([k, n]) => `<div class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}</div>`).join("")}</div><div class="modal-b" id="setBody"></div><div class="modal-f"><button class="btn primary" id="setSave">保存并关闭</button></div>`, "lg");
     const body = $("#setBody", m);
     const specialNames = { stop: "停止", play_pause: "暂停/继续", prev: "上一首", next: "下一首", random: "分类内随机", random_all: "全库随机", prev_category: "上一个分类", next_category: "下一个分类", start_recording: "开始录音", stop_recording: "停止录音", jump_back: "后退 N 秒", jump_forward: "前进 N 秒", volume_down: "音量 -", volume_up: "音量 +", mute: "静音", mode_default: "模式：双路", mode_speakers: "模式：扬声器", mode_mic: "模式：麦克风", mode_next: "切换模式", toggle_autokeys: "开关 Auto Keys", toggle_hotkeys: "开关热键", repeat: "单曲循环", continue: "连播", stop_all: "全部停止（含队列/任务流）", overlay: "显示/隐藏悬浮窗", queue_selected: "选中声音加入队列", mic_mute: "静音麦克风输出" };
@@ -131,10 +131,17 @@
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.4.2</div></div></div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        storage: `
+          <div class="section">${S.lang === "en" ? "Cache health" : "缓存健康度"}</div>
+          <div id="stCache" class="note">${S.lang === "en" ? "Loading…" : "读取中…"}</div>
+          <div class="field"><label></label><div class="v"><button class="btn" id="s_cachecheck">${S.lang === "en" ? "Self-check" : "自检"}</button><button class="btn" id="s_cacheclean">${S.lang === "en" ? "Clean cache" : "清理缓存"}</button></div></div>
+          <div class="section">${S.lang === "en" ? "Logs" : "日志"}</div>
+          <div class="field"><label></label><div class="v"><button class="btn" id="s_logview">${S.lang === "en" ? "View log" : "查看日志"}</button><button class="btn" id="s_logs">${S.lang === "en" ? "Open log folder" : "打开日志文件夹"}</button><span class="hint">${S.lang === "en" ? "app.log records API calls, file dialogs, scan/delete and UI errors" : "app.log 记录接口调用、文件对话框、扫描 / 删除与界面报错，反馈问题时请附上"}</span></div></div>`,
+        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.5.0</div></div></div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound / UwUpad 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       if (t === "hotkeys") loadConflicts();
+      if (t === "storage") loadStorage();
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
       bindBody(); // 每个标签页的按钮只存在于该页，切换后必须重新绑定
     };
@@ -148,6 +155,34 @@
         const en = S.lang === "en";
         box.innerHTML = `<div class="note" style="color:#f5a524">${en ? "Conflicting hotkeys:" : "检测到热键冲突（同一按键会触发多个对象）："}<ul style="margin:6px 0 0 18px">${cs.map((c) => `<li><b>${esc(c.label)}</b> — ${c.owners.map((o) => `${esc(o.type)}·${esc(o.name)}`).join("、")}</li>`).join("")}</ul></div>`;
       } catch (e) { box.innerHTML = ""; }
+    }
+    function fmtBytes(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(0, Math.round(b / 1024)) + " KB"; }
+    async function loadStorage() {
+      const box = $("#stCache", m); if (!box) return;
+      const en = S.lang === "en";
+      try {
+        const r = await api("/api/cache/status");
+        const last = r.lastCheck ? new Date(r.lastCheck * 1000).toLocaleString() : (en ? "never" : "未自检");
+        const rows = [
+          [en ? "Transcode cache" : "转码缓存", `${r.cacheFiles} ${en ? "files" : "个"} · ${fmtBytes(r.cacheBytes)}`],
+          [en ? "Backups" : "备份", `${r.backupFiles} ${en ? "files" : "个"} · ${fmtBytes(r.backupBytes)}`],
+          [en ? "Hit rate" : "缓存命中率", r.hitRate == null ? "—" : r.hitRate + "%"],
+          [en ? "Hits / misses" : "命中 / 未命中", `${r.cacheHits} / ${r.cacheMisses}`],
+          [en ? "Missing sounds" : "库内缺失", `${r.missingCount}`],
+          [en ? "Corrupt cache" : "损坏缓存", `${r.corruptCount}`],
+          [en ? "Last check" : "上次自检", last],
+        ];
+        box.innerHTML = rows.map(([k, v]) => `<div class="field"><label>${k}</label><div class="v"><span>${v}</span></div></div>`).join("");
+      } catch (e) { box.innerHTML = `<div class="note" style="color:var(--danger)">${esc(e.message)}</div>`; }
+    }
+    function logDialog() {
+      const en = S.lang === "en";
+      const lm = modal(`<div class="modal-h">${en ? "Log" : "日志"}<span class="x tb">✕</span></div><div class="modal-b"><div class="v" style="margin-bottom:8px"><button class="btn" id="lgRefresh">${en ? "Refresh" : "刷新"}</button></div><pre id="lgBody" style="white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto;font-size:12px;margin:0"></pre></div>`, "lg");
+      const load = async () => {
+        try { const r = await api("/api/logs?lines=300"); $("#lgBody", lm).textContent = (r.lines || []).join("\n"); }
+        catch (e) { $("#lgBody", lm).textContent = e.message; }
+      };
+      $("#lgRefresh", lm).onclick = load; load();
     }
     body.dataset.tab = tab; render();
     // 设备列表后台刷新：弹窗已即时打开，数据到位后若仍在「设备」页则重绘
@@ -167,6 +202,9 @@
       on("s_dirpick", async () => { const p = await pickFolder(); if (p) $("#s_dir", m).value = p; });
       on("s_connect", () => { closeModal(); connectDialog(); });
       on("s_logs", () => api("/api/logs/open", "POST", {}).catch((e) => toast(T("打开日志文件夹"), e.message, "err")));
+      on("s_logview", () => logDialog());
+      on("s_cachecheck", async () => { const b = $("#s_cachecheck", m); if (b) { b.disabled = true; b.textContent = "…"; } try { const r = await api("/api/cache/check", "POST", {}); toast(T("自检完成"), T(`缺失 ${r.missingCount} 个 · 损坏 ${r.corruptCount} 个`), r.missingCount || r.corruptCount ? "err" : "ok"); } catch (e) { toast(T("自检失败"), e.message, "err"); } loadStorage(); if (b) { b.disabled = false; b.textContent = T("自检"); } });
+      on("s_cacheclean", async () => { const b = $("#s_cacheclean", m); if (b) { b.disabled = true; b.textContent = "…"; } try { const r = await api("/api/cache/cleanup", "POST", {}); toast(T("清理完成"), T(`删除 ${r.cache?.removed || 0} 个缓存`), "ok"); } catch (e) { toast(T("清理失败"), e.message, "err"); } loadStorage(); if (b) { b.disabled = false; b.textContent = T("清理缓存"); } });
       on("akAdd", () => { const stt = S.lib.settings; stt.autokeys.rules = stt.autokeys.rules || []; stt.autokeys.rules.push({ id: Date.now(), enabled: true, key: "V", only_hotkey: true, how: "hold", when: "always", apps: [], lead_ms: 120, tail_ms: 500 }); settingsDialog("autokeys"); });
       $$("[data-sh]", body).forEach((b) => b.onclick = async () => { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { sh[b.dataset.sh] = r.hotkey; $("#sh_" + b.dataset.sh, m).textContent = r.label; } });
       $$("[data-shclear]", body).forEach((b) => b.onclick = () => { delete sh[b.dataset.shclear]; $("#sh_" + b.dataset.shclear, m).textContent = "未设置"; });

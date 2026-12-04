@@ -71,6 +71,7 @@ class App:
 
     def __init__(self, data_dir: Path, host: str = "127.0.0.1") -> None:
         self._update_cache: Optional[tuple[float, dict]] = None
+        self._last_cache_check: float = 0.0
         self.lib = Library(data_dir)
         self.engine = Engine(self.lib)
         self.host = host
@@ -1023,6 +1024,88 @@ class App:
             self.lib.emit("library_changed", {"added": 1})
             return {"ok": True, "title": sound["title"], "path": str(out), "license": info.get("license")}
 
+        # ---------- UwUpad 音效市场（公开社区，无需 Key；后端代理取流，绕开浏览器跨域与直链防盗链） ----------
+        UWUPAD_BASE = "https://uwupad.me"
+
+        def _uwu_headers() -> dict:
+            return {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "Referer": "https://uwupad.me/",
+                "Accept": "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+            }
+
+        def _uwu_normalize(r: dict) -> dict:
+            owner = r.get("owner") or {}
+            return {
+                "id": r.get("id"),
+                "name": r.get("title") or "",
+                "user": owner.get("username") or "",
+                "duration": round(float(r.get("duration") or 0), 1),
+                "likes": r.get("likes") or 0,
+                "downloads": r.get("downloads") or 0,
+                "tags": [t.get("name") for t in (r.get("tags") or []) if t.get("name")],
+                "extension": r.get("extension") or "mp3",
+            }
+
+        @api.get("/api/uwupad/search")
+        async def uwupad_search(q: str = ""):
+            import urllib.request, urllib.parse
+            path = "/api/search" if q.strip() else "/api/sounds/"
+            url = f"{UWUPAD_BASE}{path}"
+            if q.strip():
+                url += f"?query={urllib.parse.quote(q.strip())}"
+            try:
+                req = urllib.request.Request(url, headers=_uwu_headers())
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except Exception as exc:
+                raise HTTPException(502, f"UwUpad 请求失败：{exc}")
+            items = data if isinstance(data, list) else data.get("results", [])
+            return {"results": [_uwu_normalize(r) for r in items]}
+
+        @api.post("/api/uwupad/download")
+        async def uwupad_download(request: Request):
+            body = await request.json()
+            sid = body.get("id")
+            if sid is None:
+                raise HTTPException(400, "缺少声音 id")
+            import urllib.request, urllib.error
+            ext = (body.get("extension") or "mp3").lower().strip(".") or "mp3"
+            out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings")) / "uwupad"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r'[\\/:*?"<>|]+', "_", str(body.get("name") or f"uwupad-{sid}")).strip() or "sound"
+            out = out_dir / f"{safe}-{sid}.{ext}"
+            # 禁用自动重定向：urllib 跨域跳转会丢掉浏览器头，CDN 随即断开连接；手动取 Location 后二次带头取流
+            class _NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *args, **kwargs):
+                    return None
+            opener = urllib.request.build_opener(_NoRedirect)
+            try:
+                try:
+                    opener.open(urllib.request.Request(f"{UWUPAD_BASE}/download/{sid}", headers=_uwu_headers()), timeout=15)
+                    raise HTTPException(502, "UwUpad 下载端点未返回重定向")
+                except urllib.error.HTTPError as exc:
+                    location = exc.headers.get("Location")
+                    if not location:
+                        raise HTTPException(502, "UwUpad 下载端点未返回直链")
+                req = urllib.request.Request(location, headers={**_uwu_headers(), "Referer": "https://uwupad.me/", "Accept": "audio/*"})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    data = resp.read()
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(502, f"UwUpad 下载失败：{exc}")
+            if not data or len(data) < 1000:
+                raise HTTPException(502, "下载内容过小或已损坏")
+            out.write_bytes(data)
+            dur = self._probe(str(out)).get("duration_ms")
+            sound = self.lib.add_sound(str(out), self.lib.data.get("selected_category"), title=safe, duration_ms=dur, artist="UwUpad", source="uwupad")
+            sound["tags"] = ["uwupad"]
+            self.lib.save()
+            self.lib.emit("library_changed", {"added": 1})
+            return {"ok": True, "title": sound["title"], "path": str(out)}
+
         def _file_locked(path: str) -> bool:
             """Windows 下尝试以读写方式打开并加字节锁；被其他程序（播放器 / 剪辑软件 / 同步盘）占用时返回 True。"""
             try:
@@ -1479,6 +1562,7 @@ class App:
                 "cacheMisses": stats["misses"],
                 "hitRate": round(stats["hits"] / (stats["hits"] + stats["misses"]) * 100, 1) if (stats["hits"] + stats["misses"]) else None,
                 "missingCount": len(missing),
+                "lastCheck": self._last_cache_check,
                 **integrity,
             }
 
@@ -1492,8 +1576,9 @@ class App:
                 if not exists:
                     missing.append({"id": s["id"], "title": s["title"], "path": s["path"]})
             self.lib.save()
+            self._last_cache_check = time.time()
             integrity = _cache_integrity()
-            return {"missing": missing, "missingCount": len(missing), **integrity}
+            return {"missing": missing, "missingCount": len(missing), "lastCheck": self._last_cache_check, **integrity}
 
         @api.post("/api/cache/cleanup")
         async def cache_cleanup():
@@ -1749,4 +1834,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.4.2"
+__version__ = "1.5.0"

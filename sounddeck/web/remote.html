@@ -429,7 +429,7 @@ $("#ttsAdd").onclick = () => ttsGen(true);
 
 /* ---- 设置页：语音 / 连接中心 / 清理 / 导出 ---- */
 let voice = null;
-function toast(msg) { const el = document.createElement("div"); el.className = "toast"; el.style.cssText = "position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--bg3);color:var(--fg);padding:10px 16px;border-radius:12px;z-index:20;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.3)"; el.textContent = msg; document.body.appendChild(el); setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; setTimeout(() => el.remove(), 300); }, 2600); }
+function toast(title, desc="", kind="") { const el = document.createElement("div"); const accent = kind === "ok" ? "#22c55e" : kind === "err" ? "#ef4444" : kind === "warn" ? "#f5a524" : "var(--line-2)"; el.className = "toast"; el.style.cssText = "position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--bg3);color:var(--fg);padding:10px 16px;border-radius:12px;z-index:20;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.3);border-left:3px solid " + accent + ";max-width:80vw"; el.innerHTML = `<div style="font-weight:600">${esc(title)}</div>` + (desc ? `<div style="opacity:.75;font-size:12px;margin-top:2px">${esc(desc)}</div>` : ""); document.body.appendChild(el); setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; setTimeout(() => el.remove(), 300); }, 2600); }
 function fmtBytes(n) { n = n || 0; if (n < 1024) return n + " B"; if (n < 1048576) return (n / 1024).toFixed(1) + " KB"; return (n / 1048576).toFixed(1) + " MB"; }
 
 async function renderSettings() { renderVoice(); renderConn(); renderCache(); renderDevices(); renderFolders(); }
@@ -459,7 +459,7 @@ $("#folderList").onclick = async e => {
 };
 $("#folderAdd").onclick = async () => {
   const path = prompt(lang === "en" ? "Folder path on the PC" : "电脑上的文件夹路径"); if (!path) return;
-  try { await api("/api/folders", "POST", { path }); await load(); renderAll(); } catch (e) { toast(e.message); }
+  try { await api("/api/folders", "POST", { path }); await load(); renderAll(); } catch (e) { toast(lang === "en" ? "Failed" : "失败", e.message, "err"); }
 };
 
 
