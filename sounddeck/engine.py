@@ -328,6 +328,40 @@ class Engine:
             return
         threading.Thread(target=self.loudness_of, args=(path, True), daemon=True, name="sd-loudness").start()
 
+    def _norm_target(self) -> float:
+        n = self.lib.settings.get("normalization", {})
+        return n.get("voice_lufs") if n.get("voice_lufs") is not None else n.get("target_lufs", -23.0)
+
+    def _norm_gain_cached(self, sound: dict) -> float:
+        """只读缓存的归一化增益；无缓存返回 1.0（不触发任何同步解码）。"""
+        n = self.lib.settings.get("normalization", {})
+        if not n.get("enabled", True):
+            return 1.0
+        cached = self._norm_cache.get(os.path.normcase(self._analyzed_path(sound)))
+        return gain_for(cached[1], self._norm_target()) if cached else 1.0
+
+    def _refine_gain_async(self, sound: dict, dec: int, vol_factor: float) -> None:
+        """后台整文件分析响度，完成后若该解码器仍在播放则平滑调整音量（不阻塞播放/暂停）。"""
+        n = self.lib.settings.get("normalization", {})
+        if not n.get("enabled", True):
+            return
+        path = self._analyzed_path(sound)
+        if os.path.normcase(path) in self._norm_cache:
+            return
+
+        def work() -> None:
+            try:
+                lufs = self.loudness_of(path, True)
+                g = gain_for(lufs, self._norm_target()) * vol_factor
+                with self.lock:
+                    if self.dec == dec and self.status in ("playing", "paused"):
+                        self.bass.set_volume(dec, g)
+                        self._dec_gain = g
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True, name="sd-gain").start()
+
     # ---------- 播放 ----------
     def _playable_path(self, sound: dict) -> Optional[str]:
         path = sound["path"]
@@ -368,18 +402,22 @@ class Engine:
         with self.lock:
             self._fade_out_stop()
             try:
-                dec = self.bass.create_decoder(path)
+                # prescan=False：跳过整文件预扫描（VBR  seek 表），播放立即开始；
+                # 旧版每次播放都同步读全文件+PRESCAN，大音乐文件会卡住播放/暂停数百毫秒到数秒。
+                dec = self.bass.create_decoder(path, prescan=False)
             except BassError as exc:
                 self.emit("error", {"message": f"无法解码「{sound['title']}」：{exc}"})
                 return
-            gain = 1.0
-            if mode != "speakers":
-                gain = self._norm_gain(sound)
-                self._refine_loudness(sound)
+            # 响度归一化只用缓存值，无缓存先按原音量播放，后台分析完成后再平滑调整，
+            # 绝不把同步解码放在播放路径/锁内（这是播放卡顿的主因之一）。
+            vol_factor = 1.0
             sv = sound.get("volume")
             if isinstance(sv, (int, float)):
-                gain *= max(0.0, min(1.5, float(sv)))
+                vol_factor = max(0.0, min(1.5, float(sv)))
+            gain = self._norm_gain_cached(sound) * vol_factor if mode != "speakers" else vol_factor
             self.bass.set_volume(dec, gain)
+            if mode != "speakers":
+                self._refine_gain_async(sound, dec, vol_factor)
             self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN | BASS_MIXER_CHAN_REWIND)
             fade_in = int(self.lib.settings.get("fade_in_ms", 0) or 0)
             if fade_in > 0:
@@ -762,7 +800,10 @@ class Engine:
                 now = time.time()
                 if now - last_emit > 0.1:
                     last_emit = now
-                    self.emit("state", self.state())
+                    # 仅在播放/暂停/录音时周期性推送状态（进度/电平在变化）；
+                    # 空闲时不再每 100ms 广播，省掉大量无谓的 WS 推送与前端重绘，降低整体卡顿。
+                    if self.status in ("playing", "paused") or self.recording:
+                        self.emit("state", self.state())
             except Exception:
                 pass
 

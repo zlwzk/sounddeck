@@ -201,7 +201,21 @@ class App:
         self.hotkeys.install_numcode()
         self.hotkeys.rebuild()
         self.lib.ensure_py()
+        self._migrate_folder_partitions()
         self._start_watchdog()
+
+    def _migrate_folder_partitions(self) -> None:
+        """v1.3.3：把旧的扁平文件夹库一次性按子文件夹层级重新分区（仅执行一次）。"""
+        if self.lib.data.get("folder_partition_v2"):
+            return
+        try:
+            for f in self.lib.folders():
+                if f.get("recursive", True):
+                    self.lib.scan_folder(f, self._probe)
+            self.lib.data["folder_partition_v2"] = True
+            self.lib.save()
+        except Exception:
+            pass
 
     # ---------- 文件夹库实时同步 ----------
     def _start_watchdog(self) -> None:
@@ -1012,15 +1026,15 @@ class App:
         async def player(action: str, request: Request):
             body = await request.json() if await request.body() else {}
             if action == "seek":
-                self.engine.seek(float(body.get("ms", 0)))
+                await asyncio.to_thread(self.engine.seek, float(body.get("ms", 0)))
             elif action == "jump":
-                self.engine.jump(float(body.get("ms", 0)))
+                await asyncio.to_thread(self.engine.jump, float(body.get("ms", 0)))
             elif action == "volume":
-                self.engine.set_speaker_volume(float(body.get("value", 1)))
+                await asyncio.to_thread(self.engine.set_speaker_volume, float(body.get("value", 1)))
             elif action == "mic_volume":
-                self.engine.set_mic_volume(float(body.get("value", 1)))
+                await asyncio.to_thread(self.engine.set_mic_volume, float(body.get("value", 1)))
             elif action == "mic_mute":
-                self.engine.set_user_mic_muted(bool(body.get("value", True)))
+                await asyncio.to_thread(self.engine.set_user_mic_muted, bool(body.get("value", True)))
             elif action == "mode":
                 self.lib.settings["play_mode"] = body.get("mode", "both")
             elif action == "repeat":
@@ -1514,4 +1528,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.3.2"
+__version__ = "1.3.3"

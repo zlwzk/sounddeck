@@ -3,9 +3,14 @@
 > **Soundpad 全功能复刻 + 升级版**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.3.2-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.3.3-4f8cff)
 
 ---
+
+## ✨ v1.3.3 新增
+
+- **文件夹库保留子文件夹分区**：添加文件夹时不再把全部音视频堆进一个分类，而是以文件夹名建根分类、里面的子文件夹按原有层级各自成为子分类（侧栏可逐级展开）。文件移动到别的子文件夹会跟随归位，空子分类自动清理；升级后首次启动会把已有的扁平文件夹库一次性重新分区。
+- **播放 / 暂停不再卡顿**：播放路径去掉整文件预扫描（PRESCAN），响度归一化分析（一首 3 分钟歌曲可达数秒）完全移到后台，播放立即开始、分析完成后再平滑调整音量；空闲时停止每 100ms 的状态广播，减少无谓的推送与前端重绘；seek / 音量 / 静音等接口改为线程执行，避免偶发锁等待卡住服务。
 
 ## ✨ v1.3.2 新增
 
@@ -82,7 +87,7 @@
 | | 首次使用向导 | 主题语言 → 虚拟麦 → 第一个文件夹 → 第一个热键 → 完成 |
 | | 中 / 英多语言 | 顶栏一键切换，手机遥控页同步 |
 | **手机遥控** | 热栏页 + 搜索 + 队列 | 底部五页：热栏 / 分类（含收藏、全部）/ 搜索（拼音、标签、排序）/ 队列与任务流 / 设置；长按出「下一首 / 入队 / 收藏」；可拖动进度、麦克风静音、触感反馈 |
-| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.3.2.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
+| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.3.3.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
 
 > 已知取舍：「把文件拖到桌面任意位置按住 Alt 即入库」需要全局拖放钩子，Windows 不允许拦截其他程序的拖放，因此改为**拖到常驻悬浮窗即入库**。语音识别触发当前为预留字段，未开启识别引擎。
 
@@ -123,7 +128,7 @@
 
 ## 二、安装与首次使用
 
-1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.3.2.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
+1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.3.3.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
 2. **安装虚拟声卡**（只需一次，免费）：[VB-Audio Virtual Cable](https://vb-audio.com/Cable/) → 重启。首次启动的向导会引导你完成后续步骤。
 3. 运行 SoundDeck：
    - 「添加文件夹库」选择你的音效/游戏目录（例如游戏 `sound` 目录），自动识别并显示时长。

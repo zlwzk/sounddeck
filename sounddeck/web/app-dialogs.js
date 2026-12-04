@@ -163,9 +163,9 @@
   }
   async function folderDialog(presetPath) {
     const m = modal(`<div class="modal-h">添加文件夹库<span class="x tb">✕</span></div><div class="modal-b">
-      <div class="note">选择一个文件夹，SoundDeck 会递归识别其中的音频和视频文件，并以文件夹名建立一个分类。文件夹内的增删改名会自动同步；重命名会同步修改源文件名。</div>
+      <div class="note">选择一个文件夹，SoundDeck 会递归识别其中的音频和视频文件，以文件夹名建立根分类，并把里面的子文件夹按原有层级保留为子分类（侧栏可逐级展开）。文件夹内的增删改名会自动同步；重命名会同步修改源文件名。</div>
       <div class="field"><label>路径</label><div class="v"><input type="text" id="fdPath" placeholder="例如 D:\\Sounds 或 游戏目录" value="${esc(presetPath || "")}"><button class="btn" id="fdBrowse">浏览…</button><button class="btn primary" id="fdPreview">预览</button></div></div>
-      <div class="field"><label>包含子文件夹</label><div class="v"><div class="switch on" id="fdRecursive"></div><span class="hint">关闭则只识别该层文件</span></div></div>
+      <div class="field"><label>包含子文件夹</label><div class="v"><div class="switch on" id="fdRecursive"></div><span class="hint">子文件夹各自成为子分类；关闭则只识别该层</span></div></div>
       <div class="field"><label>分类名称</label><div class="v"><input type="text" id="fdName" placeholder="留空则使用文件夹名"></div></div>
       <div id="fdResult"></div></div><div class="modal-f"><button class="btn" id="fdCancel">取消</button><button class="btn primary" id="fdOk">添加并扫描</button></div>`, "sm");
     let recursive = true;
@@ -176,7 +176,7 @@
       $("#fdResult", m).innerHTML = `<div class="note">正在分析…</div>`;
       try {
         const r = await api(`/api/folders/preview?path=${encodeURIComponent(p)}`);
-        $("#fdResult", m).innerHTML = `<div class="scan-list"><b>${r.files}</b> 个音视频文件 · 总时长 <b>${r.totalLabel}</b>${r.subdirs.length ? `<br/>子文件夹：${r.subdirs.slice(0, 12).map(esc).join("、")}${r.subdirs.length > 12 ? " …" : ""}` : ""}</div>`;
+        $("#fdResult", m).innerHTML = `<div class="scan-list"><b>${r.files}</b> 个音视频文件 · 总时长 <b>${r.totalLabel}</b>${r.subdirs.length ? `<br/>子文件夹（将按层级建为子分类）：${r.subdirs.slice(0, 12).map(esc).join("、")}${r.subdirs.length > 12 ? " …" : ""}` : ""}</div>`;
       } catch (e) { $("#fdResult", m).innerHTML = `<div class="note" style="color:var(--danger)">${esc(e.message)}</div>`; }
     };
     $("#fdCancel", m).onclick = closeModal;

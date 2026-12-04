@@ -589,7 +589,7 @@ class Library:
         if not cat_id:
             cat = self.add_category(name or p.name, None, "#2fb67c", "folder")
             cat_id = cat["id"]
-        folder = {"id": new_id(), "path": str(p), "recursive": bool(recursive), "categoryId": cat_id, "lastScan": 0, "count": 0}
+        folder = {"id": new_id(), "path": str(p), "recursive": bool(recursive), "categoryId": cat_id, "lastScan": 0, "count": 0, "subcats": {}}
         self.data["folders"].append(folder)
         return folder
 
@@ -609,21 +609,70 @@ class Library:
             if p.is_file() and p.suffix.lower() in AUDIO_EXTS:
                 yield p
 
+    def _folder_subcat(self, folder: dict, subdir_rel: str) -> str:
+        """把相对根目录的子目录映射为层级子分类（保留文件夹原有分区）；''/'.' 返回根分类。
+
+        缓存存于 folder["subcats"]（normcase 相对路径 -> 分类 id），跨次扫描复用，逐级创建。
+        """
+        root_cat = folder["categoryId"]
+        if not subdir_rel or subdir_rel == ".":
+            return root_cat
+        cache = folder.setdefault("subcats", {})
+        parts = [x for x in re.split(r"[\\/]+", subdir_rel) if x and x != "."]
+        if not parts:
+            return root_cat
+        parent = root_cat
+        accum: list[str] = []
+        for part in parts:
+            accum.append(part)
+            key = os.path.normcase("\\".join(accum))
+            cid = cache.get(key)
+            if not cid or not self.category(cid):
+                cid = self.add_category(part, parent, "#2fb67c", "folder")["id"]
+                cache[key] = cid
+            parent = cid
+        return parent
+
+    def _prune_folder_subcats(self, folder: dict) -> None:
+        """清理已无任何声音的自动子分类（自 deepest 向浅逐层删，保留根分类与仍有声音/手动分类）。"""
+        cache = folder.get("subcats") or {}
+        if not cache:
+            return
+        root_cat = folder["categoryId"]
+        occupied = {s.get("categoryId") for s in self.data["sounds"]}
+        for key in sorted(cache, key=lambda k: k.count("\\") + k.count("/"), reverse=True):
+            cid = cache.get(key)
+            if not cid or cid == root_cat or cid in occupied:
+                continue
+            if not self.category(cid):
+                cache.pop(key, None)
+                continue
+            has_child = any(c.get("parentId") == cid for c in self.data["categories"])
+            if not has_child:
+                self.remove_category(cid, delete_sounds=False)
+                cache.pop(key, None)
+
     def scan_folder(self, folder: dict, probe: Callable[[str], Optional[dict]]) -> dict:
-        """同步文件夹内容到库：新增/移除/标记丢失。返回统计。"""
+        """同步文件夹内容到库：新增/移除/标记丢失，并把子文件夹层级保留为子分类。返回统计。"""
+        root = Path(folder["path"])
         found: dict[str, Path] = {}
         for p in self.iter_media_files(folder):
             found[os.path.normcase(str(p))] = p
         stats = {"added": 0, "removed": 0, "updated": 0, "total": len(found)}
         existing = {os.path.normcase(s["path"]): s for s in self.data["sounds"] if s.get("folderId") == folder["id"]}
         for key, p in found.items():
+            rel_dir = os.path.relpath(str(p.parent), str(root))
+            target_cat = self._folder_subcat(folder, rel_dir)
             entry = existing.get(key)
             if entry is None:
                 info = probe(str(p)) or {}
-                self.add_sound(str(p), folder["categoryId"], title=p.stem, duration_ms=info.get("duration_ms"), artist=info.get("artist"), source="folder", folder_id=folder["id"])
+                self.add_sound(str(p), target_cat, title=p.stem, duration_ms=info.get("duration_ms"), artist=info.get("artist"), source="folder", folder_id=folder["id"])
                 stats["added"] += 1
             else:
                 entry["missing"] = False
+                if entry.get("categoryId") != target_cat:
+                    entry["categoryId"] = target_cat  # 文件被移动到别的子文件夹 → 跟随分区
+                    stats["updated"] += 1
                 if entry.get("title") != p.stem and entry.get("source") == "folder":
                     entry["title"] = p.stem  # 文件被外部重命名 → 跟随
                     stats["updated"] += 1
@@ -635,6 +684,7 @@ class Library:
             if key not in found:
                 self.remove_sound(entry["id"])
                 stats["removed"] += 1
+        self._prune_folder_subcats(folder)
         folder["lastScan"] = int(time.time() * 1000)
         folder["count"] = len(found)
         return stats
