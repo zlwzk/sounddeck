@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -100,6 +101,60 @@ def transcode_to_cache(path: str, on_progress=None) -> str:
         raise RuntimeError("转码失败：文件可能没有音轨或已损坏")
     os.replace(tmp, target)
     return str(target)
+
+
+CACHE_MAX_BYTES = 512 * 1024 * 1024  # 转码缓存上限 512MB
+CACHE_MAX_AGE_DAYS = 14
+_PART_STALE_SECONDS = 3600
+
+
+def cleanup_cache(max_bytes: int = CACHE_MAX_BYTES, max_age_days: int = CACHE_MAX_AGE_DAYS) -> dict:
+    """按过期时间与总容量清理转码缓存；残留 .part 超 1 小时直接删。返回清理统计。"""
+    d = cache_dir()
+    now = time.time()
+    removed_expired = removed_part = removed_overflow = 0
+    entries: list[tuple[float, int, Path]] = []
+    try:
+        files = list(d.iterdir())
+    except OSError:
+        return {"removed": 0, "bytes": 0}
+    for f in files:
+        if not f.is_file():
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        age = now - st.st_mtime
+        if f.name.endswith(".part.opus"):
+            if age > _PART_STALE_SECONDS:
+                try:
+                    f.unlink()
+                    removed_part += 1
+                except OSError:
+                    pass
+            continue
+        if age > max_age_days * 86400:
+            try:
+                f.unlink()
+                removed_expired += 1
+            except OSError:
+                pass
+            continue
+        entries.append((st.st_mtime, st.st_size, f))
+
+    total = sum(e[1] for e in entries)
+    entries.sort(key=lambda e: e[0])  # 最旧的优先淘汰
+    for _mt, size, f in entries:
+        if total <= max_bytes:
+            break
+        try:
+            f.unlink()
+            total -= size
+            removed_overflow += 1
+        except OSError:
+            pass
+    return {"removed": removed_expired + removed_part + removed_overflow, "expired": removed_expired, "part": removed_part, "overflow": removed_overflow, "bytes": total}
 
 
 def encode_pcm(wav_path: str, fmt: str, out_path: str) -> str:

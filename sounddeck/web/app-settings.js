@@ -72,6 +72,7 @@
           <div class="field"><label></label><div class="v"><button class="btn" id="s_testspk">🔊 测试扬声器</button><button class="btn" id="s_testmic">🎙 测试麦克风链路</button></div></div>
           <div class="note">若「虚拟麦克风输出」显示未检测到：请安装免费的 <a href="#" id="s_vbcable">VB‑Audio Virtual Cable</a>，安装后在语音软件中选择「CABLE Output」作为麦克风即可。</div>`,
         hotkeys: `
+          <div id="hkConflicts"></div>
           <div class="field"><label>启用全局热键</label><div class="v"><div class="switch ${st.hotkeys_enabled ? "on" : ""}" data-k="hotkeys_enabled"></div></div></div>
           <div class="field"><label>热键透传给前台程序</label><div class="v"><div class="switch ${st.pass_hotkeys ? "on" : ""}" data-k="pass_hotkeys"></div><span class="hint">默认拦截（如 W 触发声音时游戏不会收到 W）</span></div></div>
           <div class="field"><label>小键盘数字码</label><div class="v"><div class="switch ${st.numpad.enabled ? "on" : ""}" data-k="numpad.enabled"></div><select id="s_nummod">${["alt", "ctrl", "ctrl+alt"].map((x) => `<option ${st.numpad.modifier === x ? "selected" : ""}>${x}</option>`).join("")}</select><span class="hint">按住修饰键输入数字，松开即播放对应编号的热键</span></div></div>
@@ -129,12 +130,24 @@
           <div class="section">配置迁移</div>
           <div class="field"><label>导出配置</label><div class="v"><button class="btn" id="s_export">导出 SoundDeck.json</button><span class="hint">含声音库、热键、热栏、任务流、设置</span></div></div>
           <div class="field"><label>导入配置</label><div class="v"><button class="btn" id="s_import">选择 SoundDeck.json 并合并</button><span class="hint">合并到当前库（按文件路径去重）</span></div></div>`,
-        about: `<div class="section">SoundDeck ${"1.3.3"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="section">SoundDeck ${"1.4.0"}</div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
+      if (t === "hotkeys") loadConflicts();
       $$(".switch[data-k]", body).forEach((el) => el.onclick = () => el.classList.toggle("on"));
       bindBody(); // 每个标签页的按钮只存在于该页，切换后必须重新绑定
     };
+    async function loadConflicts() {
+      const box = $("#hkConflicts", m);
+      if (!box) return;
+      try {
+        const r = await api("/api/hotkeys/conflicts");
+        const cs = r.conflicts || [];
+        if (!cs.length) { box.innerHTML = ""; return; }
+        const en = S.lang === "en";
+        box.innerHTML = `<div class="note" style="color:#f5a524">${en ? "Conflicting hotkeys:" : "检测到热键冲突（同一按键会触发多个对象）："}<ul style="margin:6px 0 0 18px">${cs.map((c) => `<li><b>${esc(c.label)}</b> — ${c.owners.map((o) => `${esc(o.type)}·${esc(o.name)}`).join("、")}</li>`).join("")}</ul></div>`;
+      } catch (e) { box.innerHTML = ""; }
+    }
     body.dataset.tab = tab; render();
     // 设备列表后台刷新：弹窗已即时打开，数据到位后若仍在「设备」页则重绘
     refreshDevices().then((c) => { dev = c.dev; recs = c.recs; if (body.dataset.tab === "devices" && document.body.contains(body)) render(); });

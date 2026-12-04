@@ -145,7 +145,7 @@
     el.className = "toast upd";
     el.innerHTML = `<div class="tt">${esc(S.lang === "en" ? `SoundDeck ${r.latest} is available` : `发现新版本 v${r.latest}`)}</div><div class="td">${esc(S.lang === "en" ? "Click to open the download page" : "点击前往下载页面")}</div>`;
     el.style.cursor = "pointer";
-    el.onclick = () => { if (window.pywebview?.api?.open_url) window.pywebview.api.open_url(r.url); else window.open(r.url, "_blank"); el.remove(); };
+    el.onclick = () => { const target = r.installer_url || r.portable_url || r.url; if (window.pywebview?.api?.open_url) window.pywebview.api.open_url(target); else window.open(target, "_blank"); el.remove(); };
     $("#toasts").appendChild(el);
     setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; setTimeout(() => el.remove(), 300); }, 15000);
   }

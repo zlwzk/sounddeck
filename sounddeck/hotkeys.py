@@ -9,7 +9,7 @@ from typing import Callable, Optional
 import keyboard
 import mouse
 
-from .library import hotkey_key
+from .library import hotkey_key, hotkey_label
 
 SPECIAL_ACTIONS = {
     "stop": "停止播放",
@@ -227,6 +227,43 @@ class HotkeyManager:
                 keyboard.remove_hotkey(h)
             except Exception:
                 pass
+
+    # ---------- 冲突检测 ----------
+    def conflicts(self) -> list[dict]:
+        """收集所有已绑定热键，返回同一热键被多个对象占用的冲突列表。"""
+        groups: dict[str, list[tuple[dict, dict]]] = {}
+
+        def add(hk: dict, owner: dict) -> None:
+            k = hotkey_key(hk)
+            if not k:
+                return
+            groups.setdefault(k, []).append((owner, hk))
+
+        for s in self.lib.data["sounds"]:
+            if s.get("hotkey"):
+                add(s["hotkey"], {"type": "声音", "id": s["id"], "name": s.get("title") or s["id"]})
+        for h in self.lib.data["hotbar"]["hotkeys"]:
+            if h.get("hotkey"):
+                sid = h["soundId"]
+                s = self.lib.sound(sid)
+                add(h["hotkey"], {"type": "热栏", "id": sid, "name": (s or {}).get("title") or sid})
+        for c in self.lib.categories():
+            if c.get("hotkey"):
+                add(c["hotkey"], {"type": "分类", "id": c["id"], "name": c.get("name") or c["id"]})
+        for action, hk in (self.lib.settings.get("special_hotkeys") or {}).items():
+            if hk:
+                add(hk, {"type": "特殊动作", "id": action, "name": SPECIAL_ACTIONS.get(action, action)})
+
+        out: list[dict] = []
+        for k, entries in groups.items():
+            if len(entries) > 1:
+                out.append({
+                    "key": k,
+                    "label": hotkey_label(entries[0][1]),
+                    "owners": [o for o, _ in entries],
+                })
+        out.sort(key=lambda x: x["label"])
+        return out
 
 
 def current_mods() -> list[str]:

@@ -289,7 +289,7 @@ class Library:
         key = hotkey_key(hotkey)
         return [s for s in self.data["sounds"] if s.get("hotkey") and hotkey_key(s["hotkey"]) == key]
 
-    def add_sound(self, path: str, category_id: Optional[str] = None, title: Optional[str] = None, duration_ms: Optional[float] = None, artist: Optional[str] = None, source: str = "file", folder_id: Optional[str] = None) -> dict:
+    def add_sound(self, path: str, category_id: Optional[str] = None, title: Optional[str] = None, duration_ms: Optional[float] = None, artist: Optional[str] = None, source: str = "file", folder_id: Optional[str] = None, position: Optional[str] = None) -> dict:
         p = Path(path)
         existing = next((s for s in self.data["sounds"] if os.path.normcase(s["path"]) == os.path.normcase(path)), None)
         if existing:
@@ -316,7 +316,10 @@ class Library:
             "voiceTrigger": "",  # 可选语音触发词
         }
         entry["py"] = search_py(entry["title"])
-        self.data["sounds"].append(entry)
+        if position == "begin":
+            self.data["sounds"].insert(0, entry)
+        else:
+            self.data["sounds"].append(entry)
         return entry
 
     def set_sound_fields(self, sid: str, patch: dict) -> Optional[dict]:

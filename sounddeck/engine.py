@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
@@ -134,6 +135,8 @@ class Engine:
         self.recording: Optional[dict] = None
         self._recorder = None
         self._norm_cache: dict[str, tuple[float, float]] = {}
+        self._norm_file = self.lib.data_dir / "loudness.json"
+        self._load_norm_cache()
         self._prepaging: set[str] = set()
         self.autokeys = None  # 由 app 注入
         self.status = "stopped"
@@ -290,6 +293,27 @@ class Engine:
     def _analyzed_path(self, sound: dict) -> str:
         return media.cached_audio(sound["path"]) or sound["path"]
 
+    def _load_norm_cache(self) -> None:
+        """启动时从磁盘恢复响度缓存，免重启重算；条目以 mtime 校验，失效会自动刷新。"""
+        try:
+            raw = json.loads(self._norm_file.read_text(encoding="utf-8"))
+            for k, v in raw.items():
+                if isinstance(v, list) and len(v) == 2:
+                    self._norm_cache[k] = (float(v[0]), float(v[1]))
+        except Exception:
+            pass
+
+    def _save_norm_cache(self) -> None:
+        """把响度缓存落盘；条目过多时按 mtime 保留最近的，避免缓存无限膨胀。"""
+        try:
+            if len(self._norm_cache) > 2000:
+                items = sorted(self._norm_cache.items(), key=lambda kv: kv[1][0], reverse=True)[:2000]
+                self._norm_cache = dict(items)
+            data = {k: [mt, l] for k, (mt, l) in self._norm_cache.items()}
+            self._norm_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
     def loudness_of(self, path: str, whole: bool = True) -> float:
         key = os.path.normcase(path)
         try:
@@ -307,7 +331,9 @@ class Engine:
             lufs = measure_lufs(pcm, sr, ch)
         except Exception:
             return -23.0
-        self._norm_cache[key] = (mt, lufs)
+        with self.lock:
+            self._norm_cache[key] = (mt, lufs)
+        self._save_norm_cache()
         return lufs
 
     def _norm_gain(self, sound: dict) -> float:
@@ -442,7 +468,7 @@ class Engine:
         self.emit("sound_started", {"sound": sound, "mode": mode, "by": by, "durationMs": self.duration_ms()})
         self.emit("state", self.state())
         if self.autokeys and mode != "speakers":
-            self.autokeys.on_play_started(by == "hotkey" or by == "remote", mode)
+            self.autokeys.on_play_started(by in ("hotkey", "remote", "voice"), mode)
 
     def _maybe_voice_cue(self, by: str) -> None:
         """Auto Keys 生效（即将替用户按下 PTT）且开启了「语音激活提示音」时，先向麦克风播放提示音。"""
@@ -450,7 +476,7 @@ class Engine:
         if not vas.get("enabled") or not vas.get("path") or not self.autokeys:
             return
         try:
-            by_hotkey = by in ("hotkey", "remote")
+            by_hotkey = by in ("hotkey", "remote", "voice")
             rules = [r for r in self.autokeys._rules() if self.autokeys._rule_applies(r, by_hotkey)]
             if rules:
                 self.play_voice_activation()
@@ -555,6 +581,7 @@ class Engine:
             self.queue = [x for x in self.queue if x not in ids]
         # 缓存按路径键，直接整体清空（量小、重算便宜）
         self._norm_cache.clear()
+        self._save_norm_cache()
         self._wf_cache.clear()
 
     def pause(self) -> None:
@@ -979,7 +1006,7 @@ class Engine:
             except Exception:
                 final = wav
         cat = "default"
-        entry = self.lib.add_sound(str(final), cat, title=final.stem, duration_ms=len(arr) / ch / sr * 1000, source="record")
+        entry = self.lib.add_sound(str(final), cat, title=final.stem, duration_ms=len(arr) / ch / sr * 1000, source="record", position=cfg.get("insert", "end"))
         self.emit("sound_added", {"sound": entry})
         return entry
 
@@ -1029,7 +1056,7 @@ class Engine:
         info = self.bass.probe(str(raw)) or {}
         entry = None
         if add_to_library:
-            entry = self.lib.add_sound(str(final), None, title=text[:24], duration_ms=info.get("duration", 0) * 1000, source="tts")
+            entry = self.lib.add_sound(str(final), None, title=text[:24], duration_ms=info.get("duration", 0) * 1000, source="tts", position=self.lib.settings.get("recorder", {}).get("insert", "end"))
             self.emit("sound_added", {"sound": entry})
         return {"path": str(final), "sound": entry, "durationMs": info.get("duration", 0) * 1000}
 

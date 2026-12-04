@@ -81,8 +81,6 @@ def synth(text: str, out_wav: str, voice_name: str = "", rate: int = 0, pitch: i
                         break
             voice.Rate = max(-10, min(10, int(rate)))
             voice.Volume = max(0, min(100, int(volume)))
-            if pitch:
-                voice.Speak = voice.Speak  # SAPI 的 pitch 通过 XML <pitch> 控制
             stream = comtypes.client.CreateObject("SAPI.SpFileStream")
             stream.Format.Type = 22  # SAFT22kHz16BitMono → 统一 48k 再处理
             from comtypes.gen import SpeechLib  # noqa: F401

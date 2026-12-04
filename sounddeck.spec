@@ -51,6 +51,7 @@ hiddenimports = [
     "vosk",
     "sounddevice",
     "send2trash",
+    "psutil",
 ] + _hidden + collect_submodules("sounddeck")
 
 a = Analysis(

@@ -105,6 +105,22 @@
   .wf .ti { flex:1; min-width:0; }
   .wf .ti b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .wf .ti small { color:var(--fg2); font-size:11px; }
+  /* 管理面板 */
+  .panel { background:var(--bg2); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:12px; }
+  .panel h3 { margin:0 0 8px; font-size:13px; color:var(--fg2); font-weight:600; letter-spacing:.5px; }
+  .addr { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+  .addr .ch { flex:none; font-size:11px; color:var(--fg2); width:64px; }
+  .addr a { flex:1; color:var(--accent); text-decoration:none; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .addr small { color:var(--fg2); font-size:10px; }
+  .field { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--line); }
+  .field label { flex:none; width:72px; font-size:13px; color:var(--fg2); }
+  .field input, .field select { flex:1; height:38px; border-radius:10px; border:1px solid var(--line); background:var(--bg3); color:var(--fg); padding:0 10px; font-size:14px; -webkit-user-select:text; user-select:text; }
+  .field input[type=range] { padding:0; }
+  .btn.sm.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .minirow { display:flex; gap:8px; flex-wrap:wrap; }
+  .minirow .btn.sm { flex:1; min-width:96px; }
+  .kv { font-size:12px; color:var(--fg2); padding:4px 0; }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; }
 </style>
 </head>
 <body>
@@ -138,6 +154,10 @@
   </div>
   <div class="page" id="pg-lib">
     <div class="chips" id="tabs"></div>
+    <div class="minirow" style="margin-bottom:10px">
+      <button class="btn sm" id="catAdd" style="flex:1">＋ 新建分类</button>
+      <button class="btn sm" id="catEdit" style="flex:1">✏ 管理当前分类</button>
+    </div>
     <div class="grid" id="grid"></div>
   </div>
   <div class="page" id="pg-search">
@@ -164,6 +184,56 @@
     <div class="sw"><div>桌面悬浮窗<small id="ovSub">电脑端播放信息悬浮窗</small></div><div class="toggle" id="ov"></div></div>
     <div class="sw"><div>中文 / English<small>界面语言</small></div><button class="btn sm" id="lang" style="flex:none;width:76px">EN</button></div>
     <div class="hint" id="setHint">遥控地址：在电脑端「设置 → 遥控」可查看二维码；手机与电脑需在同一局域网。</div>
+
+    <div class="panel">
+      <h3 id="voiceTitle">语音触发</h3>
+      <div class="sw"><div>启用语音识别<small id="voiceSub">说出声音触发词即可播放</small></div><div class="toggle" id="voiceOn"></div></div>
+      <div class="field"><label>输出模式</label><div class="seg" id="voiceMode"></div></div>
+      <div class="field"><label>冷却(秒)</label><input type="range" id="voiceCd" min="0.5" max="10" step="0.5" value="2"><span id="voiceCdV" style="width:34px;text-align:right;font-size:12px">2</span></div>
+      <div class="field"><label>录音设备</label><select id="voiceDev"></select></div>
+      <div class="kv" id="voiceModel"></div>
+    </div>
+
+    <div class="panel">
+      <h3>连接中心</h3>
+      <div id="connList"></div>
+      <div class="minirow" style="margin-top:8px">
+        <button class="btn sm" id="usbBridge">🔌 USB 桥接</button>
+        <button class="btn sm" id="usbInstall">⬇ 安装 adb</button>
+        <button class="btn sm" id="usbRepair">🛠 修复识别</button>
+      </div>
+      <div class="kv" id="usbHint"></div>
+    </div>
+
+    <div class="panel">
+      <h3>存储与备份</h3>
+      <div class="kv" id="cacheInfo">读取中…</div>
+      <div class="minirow" style="margin-top:8px">
+        <button class="btn sm" id="cacheClean">🧹 清理转码缓存 / 旧备份</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>配置</h3>
+      <div class="minirow">
+        <button class="btn sm" id="cfgExport">⬇ 导出配置 JSON</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>音频设备</h3>
+      <div class="field"><label>扬声器</label><select id="devSpk"></select></div>
+      <div class="field"><label>虚拟麦</label><select id="devMic"></select></div>
+      <div class="kv" id="devHint"></div>
+    </div>
+
+    <div class="panel">
+      <h3>文件夹库</h3>
+      <div id="folderList"></div>
+      <div class="minirow" style="margin-top:8px">
+        <button class="btn sm" id="folderAdd">＋ 添加文件夹路径</button>
+      </div>
+    </div>
   </div>
 </main>
 
@@ -323,7 +393,7 @@ $("#tagChips").onclick = e => { const t = e.target.closest("[data-t]"); if (!t) 
 $("#qList").onclick = async e => { const r = e.target.closest("[data-rm]"); if (r) { await api(`/api/queue/${r.dataset.rm}`, "DELETE"); renderQueue(); } };
 $("#qClear").onclick = async () => { vib(12); await api("/api/queue/clear", "POST", {}); renderQueue(); };
 $("#wfList").onclick = async e => { const r = e.target.closest("[data-run]"); if (r) { vib(12); await api(`/api/workflows/${r.dataset.run}/run`, "POST", {}); } const s = e.target.closest("[data-wstop]"); if (s) await api("/api/workflows/stop", "POST", {}); };
-$$("nav .n").forEach(b => b.onclick = () => { vib(8); $$("nav .n").forEach(x => x.classList.toggle("on", x === b)); $$(".page").forEach(p => p.classList.toggle("on", p.id === "pg-" + b.dataset.pg)); if (b.dataset.pg === "queue") renderQueue(); if (b.dataset.pg === "tools") renderTools(); });
+$$("nav .n").forEach(b => b.onclick = () => { vib(8); $$("nav .n").forEach(x => x.classList.toggle("on", x === b)); $$(".page").forEach(p => p.classList.toggle("on", p.id === "pg-" + b.dataset.pg)); if (b.dataset.pg === "queue") renderQueue(); if (b.dataset.pg === "tools") renderTools(); if (b.dataset.pg === "set") renderSettings(); });
 
 /* ---- 工具页：TTS + 统计 ---- */
 let voices = [], voiceSel = "";
@@ -351,20 +421,162 @@ async function ttsGen(add) {
 $("#ttsPlay").onclick = () => ttsGen(false);
 $("#ttsAdd").onclick = () => ttsGen(true);
 
+/* ---- 设置页：语音 / 连接中心 / 清理 / 导出 ---- */
+let voice = null;
+function toast(msg) { const el = document.createElement("div"); el.className = "toast"; el.style.cssText = "position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--bg3);color:var(--fg);padding:10px 16px;border-radius:12px;z-index:20;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.3)"; el.textContent = msg; document.body.appendChild(el); setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; setTimeout(() => el.remove(), 300); }, 2600); }
+function fmtBytes(n) { n = n || 0; if (n < 1024) return n + " B"; if (n < 1048576) return (n / 1024).toFixed(1) + " KB"; return (n / 1048576).toFixed(1) + " MB"; }
+
+async function renderSettings() { renderVoice(); renderConn(); renderCache(); renderDevices(); renderFolders(); }
+
+async function renderDevices() {
+  try {
+    const d = await api("/api/devices");
+    const devs = d.devices || [];
+    const curSpk = lib.settings?.speaker_device || "";
+    const curMic = lib.settings?.mic_device || "";
+    $("#devSpk").innerHTML = `<option value="">${lang === "en" ? "Default" : "默认"}</option>` + devs.map(x => `<option value="${esc(x.id)}" ${x.id===curSpk?"selected":""}>${esc(x.name.slice(0,26))}</option>`).join("");
+    $("#devMic").innerHTML = `<option value="">${lang === "en" ? "Auto" : "自动"}</option>` + devs.map(x => `<option value="${esc(x.id)}" ${x.id===curMic?"selected":""}>${esc(x.name.slice(0,26))}</option>`).join("");
+    $("#devHint").textContent = d.mic_available === false ? (lang === "en" ? "No virtual mic detected" : "未检测到虚拟麦克风") : "";
+  } catch {}
+}
+$("#devSpk").onchange = e => api("/api/settings", "POST", { speaker_device: e.target.value || null });
+$("#devMic").onchange = e => api("/api/settings", "POST", { mic_device: e.target.value || null });
+
+async function renderFolders() {
+  const folders = lib?.folders || [];
+  $("#folderList").innerHTML = folders.map(f => `<div class="wf"><div class="ti"><b>${esc(f.name || f.path)}</b><small>${esc(f.path)}</small></div><button class="act" data-fscan="${esc(f.id)}">⟳</button><button class="act" data-fdel="${esc(f.id)}" style="color:var(--mic)">✕</button></div>`).join("")
+    || `<div class="hint">${lang === "en" ? "No folder library added" : "尚未添加文件夹库"}</div>`;
+}
+$("#folderList").onclick = async e => {
+  const scan = e.target.closest("[data-fscan]"); if (scan) { await api(`/api/folders/${scan.dataset.fscan}/scan`, "POST", {}); toast(lang === "en" ? "Scan done" : "扫描完成"); await load(); renderAll(); return; }
+  const del = e.target.closest("[data-fdel]"); if (del) { await api(`/api/folders/${del.dataset.fdel}?remove_category=false`, "DELETE"); await load(); renderAll(); }
+};
+$("#folderAdd").onclick = async () => {
+  const path = prompt(lang === "en" ? "Folder path on the PC" : "电脑上的文件夹路径"); if (!path) return;
+  try { await api("/api/folders", "POST", { path }); await load(); renderAll(); } catch (e) { toast(e.message); }
+};
+
+
+async function renderVoice() {
+  try { voice = await api("/api/voice/status"); } catch { return; }
+  $("#voiceOn").classList.toggle("on", !!voice.enabled);
+  $("#voiceTitle").textContent = lang === "en" ? "Voice trigger" : "语音触发";
+  $("#voiceSub").textContent = lang === "en" ? "Say a sound's trigger word to play" : "说出声音触发词即可播放";
+  const modes = ["both", "speakers", "mic"];
+  $("#voiceMode").innerHTML = modes.map(m => `<button class="btn sm ${voice.mode === m ? "primary" : ""}" data-m="${m}" style="flex:1">${T("mode")[m]}</button>`).join("");
+  $("#voiceMode").onclick = e => { const b = e.target.closest("[data-m]"); if (!b) return; api("/api/voice/config", "POST", { mode: b.dataset.m }).then(r => { voice = r; renderVoice(); }); };
+  const cd = voice.cooldown ?? 2; $("#voiceCd").value = cd; $("#voiceCdV").textContent = cd;
+  $("#voiceDev").innerHTML = `<option value="">${lang === "en" ? "Default" : "默认设备"}</option>` + (voice.devices || []).map(d => `<option value="${esc(d.name)}" ${voice.device === d.name ? "selected" : ""}>${esc(d.name.slice(0, 28))}</option>`).join("");
+  const m = voice.model || {};
+  $("#voiceModel").textContent = m.found ? `${lang === "en" ? "Model ready" : "模型就绪"} · ${m.name}` : `${lang === "en" ? "Model missing" : "模型未下载"}`;
+}
+$("#voiceOn").onclick = () => api("/api/voice/enable", "POST", { enabled: !voice?.enabled }).then(r => { voice = r; renderVoice(); });
+$("#voiceCd").oninput = e => { $("#voiceCdV").textContent = e.target.value; };
+$("#voiceCd").onchange = e => api("/api/voice/config", "POST", { cooldown: +e.target.value }).then(r => { voice = r; });
+$("#voiceDev").onchange = e => api("/api/voice/config", "POST", { device: e.target.value || null }).then(r => { voice = r; });
+
+async function renderConn() {
+  let info;
+  try { info = await api("/api/lan"); } catch { return; }
+  const chs = info.channels || [];
+  $("#connList").innerHTML = chs.length ? chs.map(c => `<div class="addr"><span class="ch">${esc(c.channel)}</span><a href="${esc(c.url)}">${esc(c.url.replace(/^https?:\/\//, ""))}</a></div>`).join("") : `<div class="hint">${lang === "en" ? "No reachable address detected" : "未检测到可达地址"}</div>`;
+  const usb = info.usb || {};
+  $("#usbHint").textContent = usb.available
+    ? `${lang === "en" ? "adb found" : "adb 可用"} · ${(usb.devices || []).map(d => d[1]).join(", ") || (lang === "en" ? "no device" : "无设备")}`
+    : (lang === "en" ? "adb not installed" : "未安装 adb（可点下方安装）");
+}
+$("#usbBridge").onclick = async () => { const r = await api("/api/usb/reverse", "POST", {}); toast(r.message); };
+$("#usbInstall").onclick = async () => { toast(lang === "en" ? "Downloading adb…" : "正在下载 adb…"); const r = await api("/api/usb/install", "POST", {}); toast(r.message); renderConn(); };
+$("#usbRepair").onclick = async () => { const r = await api("/api/usb/repair", "POST", {}); toast(r.message); };
+
+async function renderCache() {
+  try {
+    const c = await api("/api/cache/status");
+    $("#cacheInfo").textContent = `${lang === "en" ? "Transcode cache" : "转码缓存"} ${fmtBytes(c.cacheBytes)} · ${lang === "en" ? "Backups" : "备份"} ${fmtBytes(c.backupBytes)}`;
+  } catch { $("#cacheInfo").textContent = ""; }
+}
+$("#cacheClean").onclick = async () => { const r = await api("/api/cache/cleanup", "POST", {}); const c = r.cache || {}; toast(`${lang === "en" ? "Cleaned" : "已清理"} ${fmtBytes(c.bytes || 0)}${r.removedBackups ? " · " + r.removedBackups + " " + (lang === "en" ? "backups" : "份备份") : ""}`); renderCache(); };
+
+$("#cfgExport").onclick = async () => {
+  const data = await api("/api/config/export");
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "sounddeck-config.json"; a.click(); URL.revokeObjectURL(a.href);
+};
+
+/* 分类管理 */
+$("#catAdd").onclick = async () => {
+  const name = prompt(lang === "en" ? "New category name" : "新分类名称"); if (!name) return;
+  await api("/api/categories", "POST", { name }); await load(); renderAll();
+};
+$("#catEdit").onclick = () => {
+  if (!cat || cat === "__fav" || cat === "__all") { toast(lang === "en" ? "Select a real category" : "请先选择一个具体分类"); return; }
+  const c = (function walk(l){ for(const x of l){ if(x.id===cat) return x; const f=walk(x.children||[]); if(f) return f; } })(lib.categories);
+  if (!c) return;
+  $("#sheetT").textContent = c.name;
+  $("#sheetBody").innerHTML = [
+    `<button class="o" data-a="rename">✏ ${lang === "en" ? "Rename" : "重命名"}</button>`,
+    `<button class="o red" data-a="del">🗑 ${lang === "en" ? "Delete category" : "删除分类（保留声音）"}</button>`,
+    `<button class="o" data-a="cancel">${T("cancel")}</button>`,
+  ].join("");
+  $("#sheetBody").onclick = async e => {
+    const b = e.target.closest("[data-a]"); if (!b) return; closeSheet();
+    if (b.dataset.a === "rename") { const n = prompt(lang === "en" ? "New name" : "新名称", c.name); if (n) { await api(`/api/categories/${c.id}`, "PATCH", { name: n }); await load(); renderAll(); } }
+    if (b.dataset.a === "del") { await api(`/api/categories/${c.id}?delete_sounds=false`, "DELETE"); await load(); renderAll(); }
+  };
+  $("#sheet").classList.add("show"); $("#mask").classList.add("show");
+};
+
+
 /* 动作面板 */
+function inHotbar(sid) { return (lib.data.hotbar.pages || []).some(p => p.includes(sid)); }
 function openSheet(sid) {
   const s = byId(sid); if (!s) return;
   $("#sheetT").textContent = s.title;
+  const hb = inHotbar(sid);
   const o = [
     ["play", () => play(s)],
     ["nextPlay", () => api(`/api/sounds/${sid}/queue`, "POST", {next:true}).then(renderQueue)],
     ["addQueue", () => api(`/api/sounds/${sid}/queue`, "POST", {next:false}).then(renderQueue)],
     [s.favorite ? "favOff" : "favOn", () => api(`/api/sounds/${sid}`, "PATCH", {favorite: !s.favorite}).then(load)],
+    ["editProps", () => editSheet(s)],
+    [hb ? "hbOff" : "hbOn", () => (hb ? api("/api/hotbar/remove", "POST", {soundId: sid}) : api("/api/hotbar/add", "POST", {soundId: sid})).then(load)],
     ["stopAll", () => api("/api/player/stop_all", "POST", {})],
     ["cancel", () => {}],
   ];
-  $("#sheetBody").innerHTML = o.map(([k], i) => `<button class="o ${k==="stopAll"?"red":""}" data-i="${i}">${esc(T(k))}</button>`).join("");
+  $("#sheetBody").innerHTML = o.map(([k], i) => `<button class="o ${k==="stopAll"?"red":""}" data-i="${i}">${esc(k==="editProps" ? (lang==="en"?"✏ Edit properties":"✏ 编辑属性") : k==="hbOn" ? "⭐ 加入热栏" : k==="hbOff" ? "✕ 移出热栏" : T(k))}</button>`).join("");
   $("#sheetBody").onclick = async e => { const b = e.target.closest("[data-i]"); if (!b) return; closeSheet(); await o[+b.dataset.i][1](); };
+  $("#sheet").classList.add("show"); $("#mask").classList.add("show");
+}
+
+function editSheet(s) {
+  const vol = Math.round((s.volume ?? 1) * 100);
+  $("#sheetT").textContent = lang === "en" ? "Edit" : "编辑属性";
+  $("#sheetBody").innerHTML = `
+    <div class="field"><label>${lang==="en"?"Title":"名称"}</label><input id="epTitle" value="${esc(s.title)}" /></div>
+    <div class="field"><label>${lang==="en"?"Trigger":"触发词"}</label><input id="epTrigger" value="${esc(s.voiceTrigger || "")}" placeholder="${lang==="en"?"Voice trigger word":"语音触发词"}" /></div>
+    <div class="field"><label>${lang==="en"?"Tags":"标签"}</label><input id="epTags" value="${esc((s.tags||[]).join(", "))}" /></div>
+    <div class="field"><label>${lang==="en"?"Volume":"音量"}</label><input type="range" id="epVol" min="0" max="100" value="${vol}"><span id="epVolV" style="width:34px;text-align:right;font-size:12px">${vol}</span></div>
+    <div class="field"><label>${lang==="en"?"Mode":"模式"}</label><div class="seg" id="epMode"></div></div>
+    <div class="minirow" style="margin-top:10px">
+      <button class="btn sm primary" id="epSave">${T("confirm")}</button>
+      <button class="btn sm" id="epCancel">${T("cancel")}</button>
+    </div>`;
+  const modes = ["both", "speakers", "mic"];
+  $("#epMode").innerHTML = modes.map(m => `<button class="btn sm ${s.playMode === m ? "primary" : ""}" data-m="${m}" style="flex:1">${T("mode")[m]}</button>`).join("");
+  let mode = s.playMode || "both";
+  $("#epMode").onclick = e => { const b = e.target.closest("[data-m]"); if (!b) return; mode = b.dataset.m; [...$("#epMode").children].forEach(x => x.classList.toggle("primary", x === b)); };
+  $("#epVol").oninput = e => { $("#epVolV").textContent = e.target.value; };
+  $("#epCancel").onclick = closeSheet;
+  $("#epSave").onclick = async () => {
+    const tags = $("#epTags").value.split(/[,，]/).map(t => t.trim()).filter(Boolean);
+    await api(`/api/sounds/${s.id}`, "PATCH", {
+      title: $("#epTitle").value.trim() || s.title,
+      voiceTrigger: $("#epTrigger").value.trim() || null,
+      tags, playMode: mode,
+      volume: +$("#epVol").value / 100,
+    });
+    closeSheet(); await load(); renderAll();
+  };
   $("#sheet").classList.add("show"); $("#mask").classList.add("show");
 }
 const closeSheet = () => { $("#sheet").classList.remove("show"); $("#mask").classList.remove("show"); };
@@ -401,7 +613,7 @@ function connect() {
   ws.onopen = () => { $("#conn").textContent = T("conn"); $("#conn").classList.add("on"); $("#offline").style.display = "none"; };
   ws.onmessage = e => { const m = JSON.parse(e.data);
     if (m.type === "state") { state = m.data; render(); if ((m.data.queue?.length || 0) !== lastQ) { lastQ = m.data.queue?.length || 0; renderQueue(); } }
-    else if (m.type === "library_changed" || m.type === "sound_added" || m.type === "sound_updated" || m.type === "theme") load().catch(() => {}); };
+    else if (m.type === "library_changed" || m.type === "sound_added" || m.type === "sound_updated" || m.type === "theme" || m.type === "workflow" || m.type === "recording") load().catch(() => {}); };
   ws.onclose = () => { $("#conn").textContent = T("recon"); $("#conn").classList.remove("on"); $("#offline").style.display = ""; setTimeout(connect, 1000); };
 }
 let lastQ = -1;

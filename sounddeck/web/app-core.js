@@ -97,7 +97,7 @@
       case "sound_ended": S.playingId = null; refreshPlayingRow(); break;
       case "sound_added": toast("已添加", data.sound?.title || "", "ok"); loadLibrary(); break;
       case "sound_updated": updateRow(data.sound); break;
-      case "library_changed": loadLibrary(); break;
+      case "library_changed": clearTimeout(S._libT); S._libT = setTimeout(loadLibrary, 300); break;
       case "error": toast("出错了", data.message, "err"); break;
       case "preparing": toast("正在准备", `正在转换「${data.title}」（视频首次播放需要几秒）`); break;
       case "recording": S.recording = data; if (data && $("#recTime")) { $("#recTime").textContent = fmt((data.elapsed || 0) * 1000); const pk = $("#recPeak"); if (pk) pk.style.width = Math.min(100, (data.peak || 0) * 120) + "%"; } break;
@@ -105,6 +105,7 @@
       case "voice": if ($("#v_text")) renderVoiceLive(data); break;
       case "hotkeys": $("#hotkeyBtn").classList.toggle("on", !!data.enabled); break;
       case "selection": if (data.categoryId) { S.currentCat = data.categoryId; renderSidebar(); renderTable(); } break;
+      case "category_selected": if (data.id) { S.currentCat = data.id; renderSidebar(); renderTable(); } break;
     }
   }
 

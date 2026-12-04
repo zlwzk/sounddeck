@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import media, logs
+from . import media, logs, lan, usb
 from .voice import VoiceTrigger, download_model
 from .engine import Engine
 from .hotkeys import SPECIAL_ACTIONS, capture_next_hotkey
@@ -30,6 +30,19 @@ PIPE_NAME = "sounddeck_remote_control"
 RELEASE_URL = "https://github.com/zlwzk/sounddeck/releases/latest"
 
 
+def parse_release_assets(assets: list) -> dict:
+    """从 GitHub Release 资产列表挑出安装包与绿色单文件直链。"""
+    installer_url = portable_url = ""
+    for asset in assets or []:
+        name = (asset.get("name") or "").lower()
+        link = asset.get("browser_download_url") or ""
+        if "setup" in name and name.endswith(".exe"):
+            installer_url = link
+        elif name.endswith(".exe") and "setup" not in name:
+            portable_url = link
+    return {"installer_url": installer_url, "portable_url": portable_url}
+
+
 def _ver_tuple(v: str) -> tuple:
     out = []
     for part in re.split(r"[.\-+]", v or ""):
@@ -38,15 +51,10 @@ def _ver_tuple(v: str) -> tuple:
 
 
 def get_lan_addresses() -> list[tuple[str, str]]:
-    out = []
-    try:
-        host = socket.gethostname()
-        for info in socket.getaddrinfo(host, None, socket.AF_INET):
-            ip = info[4][0]
-            if not ip.startswith("127.") and not ip.startswith("169.254."):
-                out.append(("局域网", ip))
-    except Exception:
-        pass
+    """兼容旧调用：返回 [(通道名, IPv4)]，优先局域网 / 热点 / USB。"""
+    out: list[tuple[str, str]] = []
+    for ip in lan.lan_ips() + lan.hotspot_ips() + lan.usb_ips():
+        out.append((lan.classify(ip) and {"lan": "局域网", "hotspot": "电脑热点", "usb": "USB 共享"}[lan.classify(ip)], ip))
     if not out:
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -202,6 +210,10 @@ class App:
         self.hotkeys.rebuild()
         self.lib.ensure_py()
         self._migrate_folder_partitions()
+        try:
+            media.cleanup_cache()
+        except Exception:
+            pass
         self._start_watchdog()
 
     def _migrate_folder_partitions(self) -> None:
@@ -219,15 +231,17 @@ class App:
 
     # ---------- 文件夹库实时同步 ----------
     def _start_watchdog(self) -> None:
-        """后台轮询文件夹库（每 3 秒比对 文件名+大小 集合），增删改名即时反映到库中。"""
-        self._snapshots: dict[str, dict[str, int]] = {}
+        """后台轮询文件夹库（每 3 秒比对 mtime+size）；连续两轮稳定后才重扫，拷贝中途不抖动。"""
+        self._snapshots: dict[str, dict[str, tuple[int, int]]] = {}
+        self._last_raw: dict[str, dict[str, tuple[int, int]]] = {}
 
-        def snap(folder: dict) -> dict[str, int]:
-            out = {}
+        def snap(folder: dict) -> dict[str, tuple[int, int]]:
+            out: dict[str, tuple[int, int]] = {}
             try:
                 for p in self.lib.iter_media_files(folder):
                     try:
-                        out[str(p)] = os.path.getsize(p)
+                        st = os.stat(p)
+                        out[str(p)] = (st.st_mtime_ns, st.st_size)
                     except OSError:
                         pass
             except Exception:
@@ -244,15 +258,21 @@ class App:
                     for folder in self.lib.folders():
                         fid = folder["id"]
                         cur = snap(folder)
-                        prev = self._snapshots.get(fid)
-                        self._snapshots[fid] = cur
-                        if prev is None:
+                        prev_raw = self._last_raw.get(fid)
+                        stable = self._snapshots.get(fid)
+                        self._last_raw[fid] = cur
+                        if stable is None or prev_raw is None:
+                            self._snapshots[fid] = cur
                             continue
-                        if cur != prev:
-                            r = self._scan(folder)
-                            self.lib.save()
-                            if r.get("added") or r.get("removed") or r.get("updated"):
-                                changed = True
+                        if cur != prev_raw:
+                            continue  # 仍在变动，等下一轮稳定
+                        if cur == stable:
+                            continue
+                        r = self._scan(folder)
+                        self.lib.save()
+                        self._snapshots[fid] = cur
+                        if r.get("added") or r.get("removed") or r.get("updated"):
+                            changed = True
                     if changed:
                         self._broadcast("library_changed", {"source": "watchdog"})
                 except Exception:
@@ -440,6 +460,10 @@ class App:
         async def get_settings():
             # 启动时前端用此接口恢复语言 / 密度（之前只有 POST，导致「中/EN」按钮看似无效）
             return self.lib.settings
+
+        @api.get("/api/hotkeys/conflicts")
+        async def hotkey_conflicts():
+            return {"conflicts": self.hotkeys.conflicts() if self.hotkeys else []}
 
         @api.post("/api/settings")
         async def settings(request: Request):
@@ -1287,11 +1311,85 @@ class App:
             return {"imported": n}
 
         @api.get("/api/lan")
-        async def lan():
-            addrs = get_lan_addresses()
+        async def lan_info():
             token = self.token
-            urls = [f"http://{ip}:{self.port}/remote?token={token}" for _, ip in addrs]
-            return {"addresses": addrs, "urls": urls, "token": token, "port": self.port, "qr": urls[0] if urls else ""}
+            channels = lan.urls_by_channel(self.port, token)
+            usb_devices = usb.devices_status()
+            addresses = [(c["channel"], c["url"].split("://", 1)[-1].split("/")[0]) for c in channels]
+            return {
+                "channels": channels,
+                "addresses": addresses,
+                "urls": [c["url"] for c in channels],
+                "token": token,
+                "port": self.port,
+                "usb": {"available": bool(usb.adb_path()), "devices": usb_devices},
+                "qr": channels[0]["url"] if channels else "",
+            }
+
+        @api.get("/api/usb/status")
+        async def usb_status():
+            return {
+                "available": bool(usb.adb_path()),
+                "adb": usb.adb_path(),
+                "devices": usb.devices_status(),
+            }
+
+        @api.post("/api/usb/reverse")
+        async def usb_reverse():
+            ok, msg = await asyncio.to_thread(usb.reverse_with_retry, self.port)
+            return {"ok": ok, "message": msg}
+
+        @api.post("/api/usb/install")
+        async def usb_install():
+            ok, msg = await asyncio.to_thread(usb.install_adb)
+            return {"ok": ok, "message": msg}
+
+        @api.post("/api/usb/repair")
+        async def usb_repair():
+            ok, msg = await asyncio.to_thread(usb.repair_recognition)
+            return {"ok": ok, "message": msg}
+
+        def _dir_size(path: Path) -> int:
+            total = 0
+            try:
+                for f in path.rglob("*"):
+                    if f.is_file():
+                        try:
+                            total += f.stat().st_size
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+            return total
+
+        @api.get("/api/cache/status")
+        async def cache_status():
+            cache_dir = media.cache_dir()
+            backups = self.lib.backup_dir
+            return {
+                "cacheBytes": _dir_size(cache_dir),
+                "backupBytes": _dir_size(backups),
+                "cacheFiles": len([f for f in cache_dir.iterdir() if f.is_file()]) if cache_dir.exists() else 0,
+                "backupFiles": len([f for f in backups.iterdir() if f.is_file()]) if backups.exists() else 0,
+            }
+
+        @api.post("/api/cache/cleanup")
+        async def cache_cleanup():
+            result = await asyncio.to_thread(media.cleanup_cache)
+            # 备份仅保留最近 10 份，其余删除（保留当日与可恢复副本）
+            removed_backups = 0
+            try:
+                backups = sorted(self.lib.backup_dir.glob("library-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+                for old in backups[10:]:
+                    try:
+                        old.unlink()
+                        removed_backups += 1
+                    except OSError:
+                        pass
+            except OSError:
+                pass
+            return {"ok": True, "cache": result, "removedBackups": removed_backups}
+
 
         @api.get("/api/update/check")
         async def update_check(request: Request, force: int = 0):
@@ -1315,6 +1413,7 @@ class App:
             latest = (data.get("tag_name") or "").lstrip("v")
             res.update(latest=latest or __version__, url=data.get("html_url") or RELEASE_URL, status="ok")
             res["update"] = _ver_tuple(latest) > _ver_tuple(__version__) if latest else False
+            res.update(parse_release_assets(data.get("assets")))
         except Exception as exc:  # 无网络 / 被墙 / 超时：不打扰用户
             res["error"] = str(exc)[:200]
         self._update_cache = (now, res)
@@ -1528,4 +1627,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.3.3"
+__version__ = "1.4.0"

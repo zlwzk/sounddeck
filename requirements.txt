@@ -14,5 +14,9 @@ mouse>=0.7.1
 imageio-ffmpeg>=0.5
 mutagen>=1.47
 pypinyin>=0.51
+psutil>=5.9
+send2trash>=1.8
+vosk>=0.3.45
+sounddevice>=0.4.6
 # 打包
 pyinstaller>=6.0
