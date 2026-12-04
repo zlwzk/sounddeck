@@ -391,14 +391,20 @@ class Overlay:
         self.win = None
         self.visible = False
         self._timer = None
-        self._pos = app.lib.settings.get("ui", {}).get("overlay_pos") or None
+        ui = app.lib.settings.get("ui", {}) or {}
+        self._pos = ui.get("overlay_pos") or None
+        self._size = ui.get("overlay_size") or [360, 236]
 
     def create(self) -> None:
         import webview
 
         url = f"http://127.0.0.1:{self.app.port}/overlay?token={self.app.token}"
         x, y = (self._pos["x"], self._pos["y"]) if isinstance(self._pos, dict) and "x" in self._pos else (None, None)
-        kw = dict(width=360, height=236, frameless=True, on_top=True, easy_drag=False, transparent=True, hidden=True, background_color="#000000", text_select=False)  # 高度含热栏格与任务流进度
+        try:
+            ow, oh = int(self._size[0]), int(self._size[1])
+        except Exception:
+            ow, oh = 360, 236
+        kw = dict(width=ow, height=oh, frameless=True, on_top=True, easy_drag=False, transparent=True, hidden=True, background_color="#000000", text_select=False)  # 高度含热栏格与任务流进度
         if x is not None:
             kw["x"], kw["y"] = x, y
         else:
@@ -484,9 +490,16 @@ class Overlay:
         self.visible = False
 
     def _save_pos(self) -> None:
+        ui = self.app.lib.settings.setdefault("ui", {})
         try:
             x, y = self.win.x, self.win.y
-            self.app.lib.settings.setdefault("ui", {})["overlay_pos"] = {"x": x, "y": y}
+            ui["overlay_pos"] = {"x": x, "y": y}
+        except Exception:
+            pass
+        try:
+            w, h = self.win.width, self.win.height
+            if w and h:
+                ui["overlay_size"] = [int(w), int(h)]
         except Exception:
             pass
 

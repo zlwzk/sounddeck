@@ -69,6 +69,14 @@
   }
 
   // ---------- 统计面板 ----------
+  function downloadFile(name, text, mime) {
+    const b = new Blob([text], { type: mime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   async function statsDialog() {
     const st = await api("/api/stats");
     const maxCat = Math.max(1, ...st.byCategory.map((x) => x.count));
@@ -81,12 +89,25 @@
       ${st.byCategory.map((c) => `<div class="hbar"><span class="n" title="${esc(c.name)}">${esc(c.name)}</span><div class="bar"><i style="width:${Math.round(c.count / maxCat * 100)}%"></i></div><span class="c">${c.count}</span></div>`).join("") || `<div class="note">${S.lang === "en" ? "No data" : "暂无"}</div>`}
       <div class="section">${S.lang === "en" ? "By trigger (recent 500 plays)" : "按触发方式（最近 500 次播放）"}</div>
       ${(st.byTrigger || []).length ? st.byTrigger.map((t) => `<div class="hbar"><span class="n">${esc(S.lang === "en" ? ({ ui: "UI", hotkey: "Hotkey", remote: "Remote", workflow: "Workflow", preview: "Preview" }[t.key] || t.key) : t.name)}</span><div class="bar"><i style="width:${Math.round(t.count / Math.max(1, st.byTrigger[0].count) * 100)}%"></i></div><span class="c">${t.count}</span></div>`).join("") : `<div class="note">${S.lang === "en" ? "No data yet" : "暂无（更新后开始记录）"}</div>`}
+      <div class="section">${S.lang === "en" ? "Recent plays" : "播放历史明细"}</div>
+      <div id="stHistory"><div class="note">…</div></div>
+      <div class="modal-f" style="margin-top:10px"><button class="btn ghost" id="stCsv">${S.lang === "en" ? "Export CSV" : "导出 CSV"}</button><button class="btn ghost" id="stJson">${S.lang === "en" ? "Export JSON" : "导出 JSON"}</button></div>
       <div class="section">${S.lang === "en" ? "Most played" : "最常播放"}</div>
       ${st.top.filter((x) => x.count).map((x, i) => `<div class="hbar"><span class="n">${i + 1}. ${esc(x.title)}</span><div class="bar"><i style="width:${Math.round(x.count / Math.max(1, st.top[0]?.count || 1) * 100)}%"></i></div><span class="c">${x.count}</span></div>`).join("")}
       <div class="section">${S.lang === "en" ? "Never played (cleanup candidates)" : "从未播放（清理候选）"}</div>
       ${st.unused.map((x) => `<div class="hbar"><span class="n">${esc(x.title)}</span><button class="btn ghost" data-unrm="${x.id}" style="height:24px;padding:0 8px">${S.lang === "en" ? "Remove" : "移除"}</button></div>`).join("") || `<div class="note">${S.lang === "en" ? "None" : "没有"}</div>`}
       </div>`, "lg");
     m.onclick = async (e) => { const b = e.target.closest("[data-unrm]"); if (b) { await api(`/api/sounds/${b.dataset.unrm}`, "DELETE"); toast(S.lang === "en" ? "Removed" : "已移除"); statsDialog(); } };
+    let hist = [];
+    api("/api/history?limit=200").then((r) => {
+      hist = r.items || [];
+      $("#stHistory").innerHTML = hist.slice(0, 30).map((h) => `<div class="hbar"><span class="n" title="${esc(h.title)}">${esc(h.title)}</span><span class="hint">${esc(h.category)} · ${new Date(h.at).toLocaleString()}</span></div>`).join("") || `<div class="note">${S.lang === "en" ? "No history yet" : "暂无播放记录"}</div>`;
+    }).catch(() => {});
+    $("#stCsv").onclick = () => {
+      const rows = [["时间", "标题", "分类", "触发方式"], ...hist.map((h) => [new Date(h.at).toLocaleString(), h.title, h.category, h.by])];
+      downloadFile("sounddeck-history.csv", rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n"), "text/csv;charset=utf-8");
+    };
+    $("#stJson").onclick = () => downloadFile("sounddeck-history.json", JSON.stringify(hist, null, 2), "application/json");
   }
 
   // ---------- 音效库市场（Freesound） ----------

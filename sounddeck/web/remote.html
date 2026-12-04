@@ -211,6 +211,7 @@
       <div class="kv" id="cacheInfo">读取中…</div>
       <div class="minirow" style="margin-top:8px">
         <button class="btn sm" id="cacheClean">🧹 清理转码缓存 / 旧备份</button>
+        <button class="btn sm" id="cacheCheck">🔍 自检声音与缓存</button>
       </div>
     </div>
 
@@ -497,10 +498,16 @@ $("#usbRepair").onclick = async () => { const r = await api("/api/usb/repair", "
 async function renderCache() {
   try {
     const c = await api("/api/cache/status");
-    $("#cacheInfo").textContent = `${lang === "en" ? "Transcode cache" : "转码缓存"} ${fmtBytes(c.cacheBytes)} · ${lang === "en" ? "Backups" : "备份"} ${fmtBytes(c.backupBytes)}`;
+    const parts = [`${lang === "en" ? "Transcode cache" : "转码缓存"} ${fmtBytes(c.cacheBytes)}`, `${lang === "en" ? "Backups" : "备份"} ${fmtBytes(c.backupBytes)}`];
+    if (c.hitRate != null) parts.push(`${lang === "en" ? "Hit rate" : "命中率"} ${c.hitRate}%`);
+    const warn = [];
+    if (c.missingCount) warn.push(`${c.missingCount} ${lang === "en" ? "missing" : "个声音丢失"}`);
+    if (c.corruptCount) warn.push(`${c.corruptCount} ${lang === "en" ? "corrupt cache" : "个缓存损坏"}`);
+    $("#cacheInfo").innerHTML = parts.join(" · ") + (warn.length ? `<div style="color:#f5a524">⚠ ${warn.join(" · ")}</div>` : "");
   } catch { $("#cacheInfo").textContent = ""; }
 }
 $("#cacheClean").onclick = async () => { const r = await api("/api/cache/cleanup", "POST", {}); const c = r.cache || {}; toast(`${lang === "en" ? "Cleaned" : "已清理"} ${fmtBytes(c.bytes || 0)}${r.removedBackups ? " · " + r.removedBackups + " " + (lang === "en" ? "backups" : "份备份") : ""}`); renderCache(); };
+$("#cacheCheck").onclick = async () => { const r = await api("/api/cache/check", "POST", {}); toast(`${lang === "en" ? "Checked" : "自检完成"}：${r.missingCount} ${lang === "en" ? "missing" : "个丢失"} · ${r.corruptCount} ${lang === "en" ? "corrupt" : "个损坏缓存"}`); renderCache(); };
 
 $("#cfgExport").onclick = async () => {
   const data = await api("/api/config/export");
@@ -576,7 +583,7 @@ function editSheet(s) {
     const tags = $("#epTags").value.split(/[,，]/).map(t => t.trim()).filter(Boolean);
     await api(`/api/sounds/${s.id}`, "PATCH", {
       title: $("#epTitle").value.trim() || s.title,
-      voiceTrigger: $("#epTrigger").value.trim() || null,
+      voiceTrigger: $("#epTrigger").value.trim() || "",
       tags, playMode: mode,
       volume: +$("#epVol").value / 100,
     });

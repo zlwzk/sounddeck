@@ -45,10 +45,10 @@ DEFAULT_SETTINGS: dict = {
     "watch_folders": True,
     "density": "comfortable",
     "language": "zh",
-    "tts": {"voice": "", "rate": 0, "pitch": 0, "volume": 100},
+    "tts": {"voice": "", "rate": 0, "pitch": 0, "volume": 100, "favVoices": []},
     "updates": {"check": True},
     "market": {"freesound_key": ""},
-    "ui": {"show_hotbar": True, "hotbar_rows": 2, "columns": ["idx", "title", "wave", "duration", "hotkey", "playcount", "path"], "show_waveform": True, "wizard_done": False, "overlay_mode": "playing"},
+    "ui": {"show_hotbar": True, "hotbar_rows": 2, "columns": ["idx", "title", "wave", "duration", "hotkey", "playcount", "path"], "show_waveform": True, "wizard_done": False, "overlay_mode": "playing", "overlay_opacity": 0.92, "overlay_size": [360, 236]},
 }
 
 
@@ -121,6 +121,7 @@ class Library:
             "hotbar": {"pages": [[]], "colors": {}, "hotkeys": [], "same_colors": True},
             "workflows": [],  # 任务流：[{id,name,steps:[{soundId,delayMs}],repeat}]
             "history": [],  # 播放历史：[{id, at}]
+            "favGroups": [],  # 收藏夹分组：[{id,name,color,soundIds:[]}]
             "settings": json.loads(json.dumps(DEFAULT_SETTINGS)),
             "selected_category": "default",
         }
@@ -330,7 +331,14 @@ class Library:
         if not s:
             return None
         for k, v in patch.items():
-            if k in allowed:
+            if k not in allowed:
+                continue
+            if k == "voiceTrigger":
+                # 统一空值语义：遥控清空可能传 null，桌面存空串；库层一律归一为去空白空串
+                s[k] = (str(v or "")).strip()
+            elif k == "tags":
+                s[k] = list(dict.fromkeys((str(t or "")).strip() for t in (v or []) if str(t or "").strip()))
+            else:
                 s[k] = v
         if "tags" in patch:
             s["py"] = search_py(s["title"] + " " + " ".join(s.get("tags") or []))
@@ -556,6 +564,75 @@ class Library:
 
     def favorites(self) -> list[dict]:
         return [s for s in self.data["sounds"] if s.get("favorite")]
+
+    def history_detail(self, limit: int = 500) -> list[dict]:
+        """播放历史明细：补齐标题 / 分类 / 触发方式，幽灵条目（声音已删）自动剔除，按时间倒序。"""
+        out: list[dict] = []
+        for h in reversed(self.data.get("history", [])[-limit:]):
+            s = self.sound(h.get("id"))
+            if not s:
+                continue
+            cat = self.category(s.get("categoryId") or "")
+            out.append({"id": s["id"], "title": s["title"], "category": cat["name"] if cat else "未分类", "by": h.get("by") or "ui", "at": h.get("at")})
+        return out
+
+    def batch_set_tags(self, ids, tags: list[str], mode: str = "set") -> int:
+        """批量打标签：mode = add（追加）/ set（覆盖）/ remove（移除）。返回处理条数。"""
+        tags = [str(t or "").strip() for t in tags if str(t or "").strip()]
+        n = 0
+        for sid in ids:
+            s = self.sound(sid)
+            if not s:
+                continue
+            cur = list(s.get("tags") or [])
+            if mode == "add":
+                s["tags"] = list(dict.fromkeys(cur + tags))
+            elif mode == "remove":
+                s["tags"] = [t for t in cur if t not in tags]
+            else:
+                s["tags"] = list(tags)
+            s["py"] = search_py(s["title"] + " " + " ".join(s["tags"]))
+            n += 1
+        return n
+
+    def reorder_categories(self, ordered_ids: list[str]) -> None:
+        """按给定顺序重排顶层分类；子分类跟随父分类，不改变父子归属。"""
+        cats = self.data["categories"]
+        top = [c for c in cats if not c.get("parentId")]
+        children = [c for c in cats if c.get("parentId")]
+        rank = {cid: i for i, cid in enumerate(ordered_ids)}
+        top.sort(key=lambda c: rank.get(c["id"], len(rank)))
+        self.data["categories"] = top + children
+
+    # ---------- 收藏夹分组 ----------
+    def fav_groups(self) -> list[dict]:
+        return self.data.setdefault("favGroups", [])
+
+    def group_save(self, name: str, color: str = "#f5a524", gid: Optional[str] = None) -> dict:
+        groups = self.fav_groups()
+        g = next((x for x in groups if x["id"] == gid), None) if gid else None
+        if g:
+            g["name"] = (name or "").strip() or g["name"]
+            if color:
+                g["color"] = color
+        else:
+            g = {"id": new_id(), "name": (name or "").strip() or "收藏分组", "color": color, "soundIds": []}
+            groups.append(g)
+        return g
+
+    def group_delete(self, gid: str) -> None:
+        self.data["favGroups"] = [g for g in self.fav_groups() if g["id"] != gid]
+
+    def group_toggle_sound(self, gid: str, sid: str) -> bool:
+        g = next((x for x in self.fav_groups() if x["id"] == gid), None)
+        if not g:
+            return False
+        ids = g.setdefault("soundIds", [])
+        if sid in ids:
+            ids.remove(sid)
+            return False
+        ids.append(sid)
+        return True
 
     def search(self, query: str) -> list[dict]:
         q = query.strip().lower()

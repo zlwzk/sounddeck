@@ -1034,12 +1034,18 @@ class Engine:
 
         return list_voices()
 
-    def tts_generate(self, text: str, add_to_library: bool = True, voice: Optional[str] = None) -> dict:
+    def tts_generate(self, text: str, add_to_library: bool = True, voice: Optional[str] = None, rate: Optional[int] = None, pitch: Optional[int] = None, volume: Optional[int] = None) -> dict:
         from .tts import synth
 
         cfg = dict(self.lib.settings.get("tts", {}))
         if voice:
             cfg["voice"] = voice
+        if rate is not None:
+            cfg["rate"] = rate
+        if pitch is not None:
+            cfg["pitch"] = pitch
+        if volume is not None:
+            cfg["volume"] = volume
         out_dir = Path(self.lib.settings.get("recorder", {}).get("dir") or (self.lib.data_dir / "recordings"))
         out_dir.mkdir(parents=True, exist_ok=True)
         raw = out_dir / f"tts-{int(time.time())}.wav"

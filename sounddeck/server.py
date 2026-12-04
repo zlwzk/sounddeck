@@ -451,6 +451,7 @@ class App:
                 "sounds": self.lib.all_sounds(),
                 "folders": self.lib.folders(),
                 "hotbar": self.lib.export()["hotbar"],
+                "groups": self.lib.fav_groups(),
                 "settings": self.lib.settings,
                 "selectedCategory": self.lib.data.get("selected_category"),
                 "selectedSound": self.lib.data.get("selected_sound"),
@@ -778,6 +779,57 @@ class App:
         @api.get("/api/stats")
         async def stats():
             return self.lib.stats()
+
+        # ---------- 播放历史明细 ----------
+        @api.get("/api/history")
+        async def history(limit: int = Query(500, ge=1, le=2000)):
+            return {"items": self.lib.history_detail(limit)}
+
+        # ---------- 批量标签 ----------
+        @api.post("/api/sounds/tags")
+        async def sounds_tags(request: Request):
+            body = await request.json()
+            ids = [str(i) for i in (body.get("ids") or []) if i]
+            tags = body.get("tags") or []
+            mode = body.get("mode") or "set"
+            if mode not in ("add", "set", "remove"):
+                raise HTTPException(400, "标签模式无效")
+            n = self.lib.batch_set_tags(ids, tags, mode)
+            self.lib.emit("library_changed", {})
+            return {"updated": n}
+
+        # ---------- 分类排序 ----------
+        @api.post("/api/categories/reorder")
+        async def categories_reorder(request: Request):
+            body = await request.json()
+            self.lib.reorder_categories([str(i) for i in (body.get("ids") or [])])
+            self.lib.emit("library_changed", {})
+            return {"ok": True}
+
+        # ---------- 收藏夹分组 ----------
+        @api.get("/api/groups")
+        async def groups_list():
+            return self.lib.fav_groups()
+
+        @api.post("/api/groups")
+        async def group_save(request: Request):
+            body = await request.json()
+            g = self.lib.group_save(body.get("name") or "收藏分组", body.get("color") or "#f5a524", body.get("id"))
+            self.lib.emit("library_changed", {})
+            return g
+
+        @api.delete("/api/groups/{gid}")
+        async def group_delete(gid: str):
+            self.lib.group_delete(gid)
+            self.lib.emit("library_changed", {})
+            return {"ok": True}
+
+        @api.post("/api/groups/{gid}/toggle")
+        async def group_toggle(gid: str, request: Request):
+            body = await request.json()
+            on = self.lib.group_toggle_sound(gid, str(body.get("soundId") or ""))
+            self.lib.emit("library_changed", {})
+            return {"on": on}
 
         @api.get("/api/config/export")
         async def config_export():
@@ -1164,15 +1216,42 @@ class App:
 
         @api.get("/api/tts/voices")
         async def tts_voices():
-            return await asyncio.to_thread(self.engine.tts_voices)
+            voices = await asyncio.to_thread(self.engine.tts_voices)
+            fav = (self.lib.settings.get("tts", {}) or {}).get("favVoices") or []
+            return {"voices": voices, "favorites": fav}
 
         @api.post("/api/tts")
         async def tts(request: Request):
             body = await request.json()
             try:
-                return await asyncio.to_thread(self.engine.tts_generate, body.get("text", ""), bool(body.get("add", True)), body.get("voice") or None)
+                return await asyncio.to_thread(
+                    self.engine.tts_generate,
+                    body.get("text", ""),
+                    bool(body.get("add", True)),
+                    body.get("voice") or None,
+                    body.get("rate"),
+                    body.get("pitch"),
+                    body.get("volume"),
+                )
             except Exception as exc:
                 raise HTTPException(400, str(exc))
+
+        @api.post("/api/tts/fav")
+        async def tts_fav(request: Request):
+            body = await request.json()
+            voice = str(body.get("voice") or "").strip()
+            if not voice:
+                raise HTTPException(400, "缺少音色")
+            tts_cfg = self.lib.settings.setdefault("tts", {})
+            fav = tts_cfg.setdefault("favVoices", [])
+            if voice in fav:
+                fav.remove(voice)
+                on = False
+            else:
+                fav.append(voice)
+                on = True
+            self.lib.save()
+            return {"on": on, "favorites": fav}
 
         @api.post("/api/hotkeys/capture")
         async def hotkey_capture():
@@ -1368,16 +1447,53 @@ class App:
                 pass
             return total
 
+        def _cache_integrity() -> dict:
+            """扫描转码缓存：损坏 / 残缺文件（过小或不可读）清单与数量。"""
+            d = media.cache_dir()
+            corrupt: list[str] = []
+            try:
+                files = [f for f in d.iterdir() if f.is_file() and f.suffix == ".opus"]
+            except OSError:
+                files = []
+            for f in files:
+                try:
+                    if f.stat().st_size < 1000:
+                        corrupt.append(f.name)
+                except OSError:
+                    corrupt.append(f.name)
+            return {"corruptCount": len(corrupt), "corrupt": corrupt[:20]}
+
         @api.get("/api/cache/status")
         async def cache_status():
             cache_dir = media.cache_dir()
             backups = self.lib.backup_dir
+            stats = media.cache_stats()
+            missing = [s["id"] for s in self.lib.all_sounds() if s.get("missing") or not Path(s["path"]).exists()]
+            integrity = _cache_integrity()
             return {
                 "cacheBytes": _dir_size(cache_dir),
                 "backupBytes": _dir_size(backups),
                 "cacheFiles": len([f for f in cache_dir.iterdir() if f.is_file()]) if cache_dir.exists() else 0,
                 "backupFiles": len([f for f in backups.iterdir() if f.is_file()]) if backups.exists() else 0,
+                "cacheHits": stats["hits"],
+                "cacheMisses": stats["misses"],
+                "hitRate": round(stats["hits"] / (stats["hits"] + stats["misses"]) * 100, 1) if (stats["hits"] + stats["misses"]) else None,
+                "missingCount": len(missing),
+                **integrity,
             }
+
+        @api.post("/api/cache/check")
+        async def cache_check():
+            """自检：重新核对库内声音文件是否存在并回写 missing 标记；顺带列出损坏缓存。"""
+            missing: list[dict] = []
+            for s in self.lib.all_sounds():
+                exists = Path(s["path"]).exists()
+                s["missing"] = not exists
+                if not exists:
+                    missing.append({"id": s["id"], "title": s["title"], "path": s["path"]})
+            self.lib.save()
+            integrity = _cache_integrity()
+            return {"missing": missing, "missingCount": len(missing), **integrity}
 
         @api.post("/api/cache/cleanup")
         async def cache_cleanup():
@@ -1633,4 +1749,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.4.1"
+__version__ = "1.4.2"

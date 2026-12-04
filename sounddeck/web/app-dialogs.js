@@ -63,8 +63,25 @@
     S.selected.clear(); loadLibrary(); renderBatchBar();
     toast("已移动", `${ids.length} 个 → ${(catById(cid) || {}).name || ""}`, "ok");
   }
-  function moveDialog(ids) {
-    const cats = S.lib.categories || [];
+  async function tagBatchDialog(ids) {
+    if (!ids?.length) return;
+    const all = new Set(); S.lib.sounds.forEach((x) => (x.tags || []).forEach((t) => all.add(t)));
+    const en = S.lang === "en";
+    const m = modal(`<div class="modal-h">${en ? "Batch tags" : "批量打标签"}（${ids.length}）<span class="x tb">✕</span></div><div class="modal-b">
+      <div class="field"><label>${en ? "Tags" : "标签"}</label><div class="v"><input type="text" id="btTags" placeholder="${en ? "comma separated" : "逗号分隔，例如：鼓掌, 搞笑"}"></div></div>
+      <div class="field"><label>${en ? "Mode" : "方式"}</label><div class="v"><select id="btMode"><option value="add">${en ? "Append" : "追加到现有标签"}</option><option value="set">${en ? "Overwrite" : "覆盖为所选标签"}</option><option value="remove">${en ? "Remove" : "移除所选标签"}</option></select></div></div>
+      <div id="btSuggest">${[...all].sort().map((t) => `<span class="tag" data-btg="${esc(t)}">${esc(t)}</span>`).join(" ")}</div>
+      </div><div class="modal-f"><button class="btn" id="btCancel">${en ? "Cancel" : "取消"}</button><button class="btn primary" id="btSave">${en ? "Apply" : "应用"}</button></div>`, "sm");
+    $("#btSuggest", m).onclick = (e) => { const t = e.target.closest("[data-btg]"); if (!t) return; const inp = $("#btTags", m); const parts = inp.value.split(",").map((x) => x.trim()).filter(Boolean); if (!parts.includes(t.dataset.btg)) parts.push(t.dataset.btg); inp.value = parts.join(", "); };
+    $("#btCancel", m).onclick = closeModal;
+    $("#btSave", m).onclick = async () => {
+      const tags = $("#btTags", m).value.split(",").map((x) => x.trim()).filter(Boolean);
+      if (!tags.length) { toast(en ? "No tags" : "未填写标签", "", "warn"); return; }
+      try { await api("/api/sounds/tags", "POST", { ids, tags, mode: $("#btMode", m).value }); toast(en ? "Applied" : "已应用", `${ids.length} 个`, "ok"); closeModal(); loadLibrary(); }
+      catch (e) { toast(en ? "Failed" : "操作失败", e.message, "err"); }
+    };
+  }
+  function moveDialog(ids) {    const cats = S.lib.categories || [];
     const m = modal(`<div class="modal-h">移动 ${ids.length} 个声音到分类<span class="x tb">✕</span></div><div class="modal-b">
       <div class="field"><label>目标分类</label><div class="v"><select class="select" id="mvCat" style="width:100%">${cats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div></div>
       </div><div class="modal-f"><button class="btn" id="mvCancel">取消</button><button class="btn primary" id="mvOk">移动</button></div>`);
@@ -80,6 +97,7 @@
       <select class="select" id="bbCat" title="移到分类">${cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
       <button class="btn ghost" id="bbMove">移动到分类</button>
       <button class="btn ghost" id="bbFav">收藏</button>
+      <button class="btn ghost" id="bbTags">打标签</button>
       <button class="btn ghost" id="bbQueue">加入队列</button>
       <button class="btn ghost" id="bbHotbar">加到热栏</button>
       <button class="btn danger" id="bbDel">从列表移除</button>
@@ -88,6 +106,7 @@
     bar.classList.add("show");
     $("#bbMove", bar).onclick = () => batchMove($("#bbCat", bar).value);
     $("#bbFav", bar).onclick = () => batchPatch({ favorite: true }, "已收藏");
+    $("#bbTags", bar).onclick = () => tagBatchDialog(batchIds());
     $("#bbQueue", bar).onclick = async () => { for (const id of batchIds()) await api(`/api/sounds/${id}/queue`, "POST", {}); S.drawer = true; $("#queueDrawer").classList.add("show"); renderDrawer(); toast("已加入队列", `${batchIds().length} 个`, "ok"); };
     $("#bbHotbar", bar).onclick = async () => { for (const id of batchIds()) await api("/api/hotbar/add", "POST", { soundId: id, page: S.page }); loadLibrary(); toast("已加到热栏", "", "ok"); };
     $("#bbDel", bar).onclick = () => removeSounds(batchIds(), false);
@@ -212,14 +231,29 @@
   function ttsDialog() {
     const m = modal(`<div class="modal-h">文字转语音<span class="x tb">✕</span></div><div class="modal-b">
       <textarea id="ttsText" placeholder="输入要朗读的文字…"></textarea>
-      <div class="field" style="margin-top:10px"><label>语音</label><div class="v"><select id="ttsVoice"></select></div></div>
+      <div class="field" style="margin-top:10px"><label>语音</label><div class="v"><select id="ttsVoice"></select><button class="btn" id="ttsFav" title="收藏 / 取消收藏当前音色">☆</button></div></div>
       <div class="field"><label>语速 / 音调</label><div class="v"><input type="range" id="ttsRate" min="-10" max="10" value="0"><span id="ttsRateV">0</span><input type="range" id="ttsPitch" min="-10" max="10" value="0"><span id="ttsPitchV">0</span></div></div>
       <audio class="preview" id="ttsAudio" controls style="width:100%;display:none"></audio></div>
       <div class="modal-f"><button class="btn" id="ttsPlay">▶ 试听（扬声器）</button><button class="btn primary" id="ttsAdd">生成并加入列表</button></div>`, "sm");
-    api("/api/tts/voices").then((v) => { $("#ttsVoice", m).innerHTML = v.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}（${esc(x.lang)}）</option>`).join(""); });
+    let favs = [];
+    api("/api/tts/voices").then((r) => {
+      favs = r.favorites || [];
+      $("#ttsVoice", m).innerHTML = (r.voices || []).map((x) => `<option value="${esc(x.name)}">${favs.includes(x.name) ? "★ " : ""}${esc(x.name)}（${esc(x.lang)}）</option>`).join("");
+      syncFavBtn();
+    });
+    const syncFavBtn = () => { $("#ttsFav", m).textContent = favs.includes($("#ttsVoice", m).value) ? "★" : "☆"; };
+    $("#ttsVoice", m).onchange = syncFavBtn;
+    $("#ttsFav", m).onclick = async () => {
+      const voice = $("#ttsVoice", m).value; if (!voice) return;
+      try { const r = await api("/api/tts/fav", "POST", { voice }); favs = r.favorites || []; syncFavBtn(); } catch (e) { toast("操作失败", e.message, "err"); }
+    };
     $("#ttsRate", m).oninput = (e) => ($("#ttsRateV", m).textContent = e.target.value);
     $("#ttsPitch", m).oninput = (e) => ($("#ttsPitchV", m).textContent = e.target.value);
-    const gen = async () => { const cfg = { voice: $("#ttsVoice", m).value, rate: +$("#ttsRate", m).value, pitch: +$("#ttsPitch", m).value }; await api("/api/settings", "POST", { tts: cfg }); return api("/api/tts", "POST", { text: $("#ttsText", m).value, add: true }); };
+    const gen = async () => {
+      const body = { text: $("#ttsText", m).value, add: true, voice: $("#ttsVoice", m).value, rate: +$("#ttsRate", m).value, pitch: +$("#ttsPitch", m).value };
+      await api("/api/settings", "POST", { tts: { voice: body.voice, rate: body.rate, pitch: body.pitch } });
+      return api("/api/tts", "POST", body);
+    };
     $("#ttsPlay", m).onclick = async () => { try { const r = await gen(); const a = $("#ttsAudio", m); a.src = "/api/editor/file?path=" + encodeURIComponent(r.path); a.style.display = ""; a.play(); } catch (e) { toast("生成失败", e.message, "err"); } };
     $("#ttsAdd", m).onclick = async () => { try { await gen(); toast("已生成", "已加入声音列表", "ok"); closeModal(); } catch (e) { toast("生成失败", e.message, "err"); } };
   }

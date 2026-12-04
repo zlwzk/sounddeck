@@ -15,8 +15,10 @@
   .disc.playing{animation:spin 3s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
-  .title{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .sub{color:var(--muted);font-size:11px;display:flex;gap:8px;align-items:center}
+  .title{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+  .title .fav{color:#f5a524;font-size:12px}
+  .sub{color:var(--muted);font-size:11px;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden}
+  .sub .cat{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .btns{display:flex;gap:6px}
   .btns button{width:28px;height:28px;border:0;border-radius:999px;background:rgba(255,255,255,.08);color:var(--fg);cursor:pointer;font-size:13px;display:grid;place-items:center;transition:background .12s,transform .08s}
   .btns button:hover{background:rgba(255,255,255,.18)}
@@ -28,9 +30,12 @@
   .idle .title{color:var(--muted)}
   .mode{padding:2px 8px;border-radius:999px;background:rgba(79,140,255,.18);color:var(--acc);font-size:10px;white-space:nowrap}
   .hb{display:none;gap:5px;margin-top:2px}
-  .hb.on{display:grid;grid-template-columns:repeat(6,1fr)}
-  .hb button{height:32px;border:0;border-radius:11px;background:rgba(255,255,255,.08);color:var(--fg);cursor:pointer;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;border-left:3px solid var(--c,#4f8cff)}
-  .hb button:hover{background:rgba(255,255,255,.18)}
+  .hb.on{display:flex;flex-direction:column;gap:5px}
+  .hb-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+  .hb-grid button{height:32px;border:0;border-radius:11px;background:rgba(255,255,255,.08);color:var(--fg);cursor:pointer;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;border-left:3px solid var(--c,#4f8cff)}
+  .hb-grid button:hover{background:rgba(255,255,255,.18)}
+  .hb-nav{display:flex;align-items:center;justify-content:center;gap:8px;font-size:10px;color:var(--muted)}
+  .hb-nav button{width:20px;height:18px;border:0;border-radius:6px;background:rgba(255,255,255,.08);color:var(--fg);cursor:pointer;line-height:1}
   .wf{display:none;align-items:center;gap:8px;color:var(--muted);font-size:11px}
   .wf.on{display:flex}
   .wf .bar{flex:1}
@@ -43,8 +48,8 @@
   <div class="top pywebview-drag-region">
     <div class="disc" id="disc"></div>
     <div class="meta">
-      <div class="title" id="title">未在播放</div>
-      <div class="sub"><span id="time">0:00 / 0:00</span><span class="mode" id="mode">扬声器</span></div>
+      <div class="title" id="title"><span id="titleText">未在播放</span></div>
+      <div class="sub"><span id="time">0:00 / 0:00</span><span class="mode" id="mode">扬声器</span><span class="cat" id="cat"></span></div>
     </div>
     <div class="btns">
       <button id="bPause" title="暂停 / 继续">⏯</button>
@@ -60,16 +65,21 @@
 <script>
 const q=s=>document.getElementById(s);
 const fmt=ms=>{ms=Math.max(0,ms||0);const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
-let ws,state=null,hideTimer=null;
+let ws,state=null,hideTimer=null,LIB=null,hbPage=0;
 function bars(){const n=22;if(q('lvl').children.length!==n){q('lvl').innerHTML=Array.from({length:n},()=>'<i></i>').join('')}}
+function catFlat(){const m={};const walk=list=>(list||[]).forEach(c=>{m[c.id]=c;if(c.children?.length)walk(c.children)});walk(LIB?.categories||[]);return m}
+function catName(cid){const m=catFlat();const chain=[];let cur=m[cid];let g=0;while(cur&&g++<32){chain.unshift(cur.name);cur=cur.parentId?m[cur.parentId]:null}return chain.join(' / ')}
 function render(s){
   state=s;bars();
   const playing=s.status==='playing',cur=s.sound;
   q('card').classList.toggle('idle',!cur);
   q('disc').classList.toggle('playing',playing);
-  q('title').textContent=cur?cur.title:'未在播放';
+  q('titleText').textContent=cur?cur.title:'未在播放';
+  q('title').querySelector('.fav')?.remove();
+  if(cur&&cur.favorite){const f=document.createElement('span');f.className='fav';f.textContent='★';q('title').prepend(f)}
   q('time').textContent=fmt(s.positionMs)+' / '+fmt(s.durationMs);
   q('mode').textContent=(s.mode==='mic'?'麦克风':s.mode==='speakers'?'扬声器':'双路')+(s.workflow?' · 任务流 '+(s.workflow.step+1)+'/'+s.workflow.total:'')+(s.queue&&s.queue.length?' · 队列 '+s.queue.length:'');
+  q('cat').textContent=cur?(catName(cur.categoryId)||''):'';
   q('bPause').textContent=playing?'⏸':'▶';
   q('prog').style.width=(s.durationMs?Math.min(100,s.positionMs/s.durationMs*100):0)+'%';
   const lvl=s.level||0;
@@ -79,13 +89,21 @@ function render(s){
 }
 function renderHotbar(){
   fetch('/api/library').then(r=>r.json()).then(lib=>{
+    LIB=lib;
+    const op=lib.settings?.ui?.overlay_opacity;
+    if(op!=null) q('card').style.opacity=op;
     const byId={};(lib.sounds||[]).forEach(s=>byId[s.id]=s);
-    // 热栏格子 = pages[0] 中的声音 id（之前误读 hotkeys 列表导致悬浮窗热栏永远不显示）
     const hb=lib.hotbar||{};const pages=hb.pages||[];const colors=hb.colors||{};
-    const items=(pages[0]||[]).slice(0,6);
-    const el=q('hb');el.classList.toggle('on',items.length>0);
-    el.innerHTML=items.map(sid=>{const s=byId[sid];const t=s?s.title:'?';return `<button title="${t}" data-sid="${sid}" style="--c:${colors[sid]||'#4f8cff'}">${t.slice(0,4)}</button>`}).join('');
-    [...el.children].forEach(b=>b.onclick=()=>fetch('/api/sounds/'+b.dataset.sid+'/play',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}));
+    const total=pages.length;
+    hbPage=Math.max(0,Math.min(hbPage,Math.max(0,total-1)));
+    const items=(pages[hbPage]||[]).slice(0,6);
+    const el=q('hb');el.classList.toggle('on',total>0&&items.length>0);
+    const nav=total>1?`<div class="hb-nav"><button id="hbPrev" title="上一页">‹</button><span>${hbPage+1} / ${total}</span><button id="hbNext" title="下一页">›</button></div>`:'';
+    el.innerHTML=`<div class="hb-grid">${items.map(sid=>{const s=byId[sid];const t=s?s.title:'?';return `<button title="${t}" data-sid="${sid}" style="--c:${colors[sid]||'#4f8cff'}">${t.slice(0,4)}</button>`}).join('')}</div>${nav}`;
+    [...el.querySelectorAll('.hb-grid button')].forEach(b=>b.onclick=()=>fetch('/api/sounds/'+b.dataset.sid+'/play',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}));
+    const prev=q('hbPrev'),next=q('hbNext');
+    if(prev)prev.onclick=()=>{hbPage=(hbPage-1+total)%total;renderHotbar()};
+    if(next)next.onclick=()=>{hbPage=(hbPage+1)%total;renderHotbar()};
   }).catch(()=>{});
 }
 function connect(){

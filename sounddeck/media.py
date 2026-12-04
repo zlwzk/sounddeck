@@ -15,6 +15,12 @@ from .library import NATIVE_EXTS
 
 _LOCK = threading.Lock()
 _FFMPEG: Optional[str] = None
+# 转码缓存命中 / 未命中计数（长时运行自检用，进程内累计）
+_CACHE_STATS = {"hits": 0, "misses": 0}
+
+
+def cache_stats() -> dict:
+    return dict(_CACHE_STATS)
 
 
 def ffmpeg_exe() -> Optional[str]:
@@ -83,7 +89,11 @@ def cached_audio(path: str) -> Optional[str]:
         return None
     key = hashlib.sha1(f"{os.path.normcase(path)}|{int(st.st_mtime)}|{st.st_size}".encode("utf-8")).hexdigest()[:16]
     target = cache_dir() / f"{key}.opus"
-    return str(target) if target.exists() and target.stat().st_size > 1000 else None
+    if target.exists() and target.stat().st_size > 1000:
+        _CACHE_STATS["hits"] += 1
+        return str(target)
+    _CACHE_STATS["misses"] += 1
+    return None
 
 
 def transcode_to_cache(path: str, on_progress=None) -> str:

@@ -65,6 +65,28 @@
     $("#soundRows").addEventListener("contextmenu", (e) => { const tr = e.target.closest("tr"); if (!tr) return; e.preventDefault(); if (!S.selected.has(tr.dataset.id)) selectRow(tr, e); const s = S.lib.sounds.find((x) => x.id === tr.dataset.id); soundCtx(e, s); });
     document.addEventListener("click", (e) => { const cat = e.target.closest("[data-cat]"); if (cat) { S.currentCat = cat.dataset.cat; renderSidebar(); renderTable(); api("/api/select", "POST", { categoryId: S.currentCat.startsWith("__") ? null : S.currentCat }).catch(() => {}); } const fo = e.target.closest("[data-folder]"); if (fo) { const f = S.lib.folders.find((x) => x.id === fo.dataset.folder); S.currentCat = f.categoryId; renderSidebar(); renderTable(); } if (e.target.id === "btnAddCat") { const n = prompt("分类名称：", "新分类"); if (n) api("/api/categories", "POST", { name: n }).then(loadLibrary); } if (e.target.closest("#btnAddFolder")) folderDialog(); });
     $("#categoryTree").addEventListener("contextmenu", (e) => { const el = e.target.closest("[data-cat]"); if (!el) return; e.preventDefault(); const c = catById(el.dataset.cat); showCtx(e.clientX, e.clientY, [{ label: "重命名", action: async () => { const n = prompt("分类名称：", c.name); if (n) { await api(`/api/categories/${c.id}`, "PATCH", { name: n }); loadLibrary(); } } }, { label: "新建子分类", action: async () => { const n = prompt("子分类名称：", "新分类"); if (n) { await api("/api/categories", "POST", { name: n, parentId: c.id }); loadLibrary(); } } }, { label: "设置随机播放热键…", action: async () => { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { await api(`/api/categories/${c.id}`, "PATCH", { hotkey: r.hotkey }); loadLibrary(); } } }, { label: "删除分类（声音移到默认）", danger: true, action: async () => { if (confirm(`删除分类「${c.name}」？`)) { await api(`/api/categories/${c.id}?delete_sounds=false`, "DELETE"); loadLibrary(); } } }]); });
+    // 拖拽：声音行 → 分类（跨分类移动）；顶层分类 → 分类（排序）
+    const tree = $("#categoryTree");
+    tree.addEventListener("dragstart", (e) => {
+      const cat = e.target.closest("[data-catdrag]");
+      if (cat) { e.dataTransfer.setData("text/cat", cat.dataset.cat); return; }
+      const row = e.target.closest("tr[data-id]");
+      if (row) e.dataTransfer.setData("text/sid", row.dataset.id);
+    });
+    tree.addEventListener("dragover", (e) => e.preventDefault());
+    tree.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      const catEl = e.target.closest("[data-cat]");
+      const sid = e.dataTransfer.getData("text/sid");
+      if (sid && catEl) { await api(`/api/sounds/${sid}`, "PATCH", { categoryId: catEl.dataset.cat }).then(loadLibrary).catch(() => {}); return; }
+      const dragCat = e.dataTransfer.getData("text/cat");
+      if (dragCat && catEl && dragCat !== catEl.dataset.cat) {
+        const roots = S.lib.categories.map((c) => c.id);
+        const from = roots.indexOf(dragCat), to = roots.indexOf(catEl.dataset.cat);
+        if (from >= 0 && to >= 0) { roots.splice(to, 0, roots.splice(from, 1)[0]); await api("/api/categories/reorder", "POST", { ids: roots }).then(loadLibrary).catch(() => {}); }
+      }
+    });
+    document.addEventListener("click", (e) => { const gp = e.target.closest("[data-group]"); if (gp) { S.currentCat = "__group:" + gp.dataset.group; renderSidebar(); renderTable(); } });
     // 拖放（pywebview 原生拖放回调 window.__onDrop，或浏览器 dataTransfer）
     const hint = $("#dropHint");
     document.addEventListener("dragover", (e) => { e.preventDefault(); hint.classList.add("show"); });

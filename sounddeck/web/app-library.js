@@ -41,6 +41,7 @@
     let list;
     if (S.currentCat === "__fav") list = L.sounds.filter((s) => s.favorite);
     else if (S.currentCat === "__recent") list = [...L.sounds].filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt - a.lastPlayedAt).slice(0, 30);
+    else if (S.currentCat && S.currentCat.startsWith("__group:")) { const gid = S.currentCat.slice(8); const g = (L.groups || []).find((x) => x.id === gid); const set = new Set(g?.soundIds || []); list = L.sounds.filter((s) => set.has(s.id)); }
     else if (!S.currentCat || S.currentCat === "__all") list = [...L.sounds];
     else { const ids = catIds(S.currentCat); list = L.sounds.filter((s) => ids.has(s.categoryId)); }
     // 搜索：标题 / 艺术家 / 文件名 / 拼音首字母 / 标签；多关键词空格分隔（AND）
@@ -92,7 +93,7 @@
       <div class="field"><label>${T("标签")}</label><div class="v"><input type="text" id="ppTags" value="${esc((s.tags || []).join(", "))}" placeholder="逗号分隔"></div></div>
       <div class="field"><label>${S.lang === "en" ? "Volume override" : "单独音量"}</label><div class="v"><select id="ppVolUse"><option value="0" ${s.volume == null ? "selected" : ""}>${S.lang === "en" ? "Follow global" : "跟随全局"}</option><option value="1" ${s.volume != null ? "selected" : ""}>${S.lang === "en" ? "Custom" : "单独设置"}</option></select><input type="range" id="ppVol" min="0" max="150" value="${Math.round((s.volume ?? 1) * 100)}" ${s.volume == null ? "disabled" : ""}><span id="ppVolV">${Math.round((s.volume ?? 1) * 100)}%</span></div></div>
       <div class="field"><label>${S.lang === "en" ? "Output mode" : "输出模式"}</label><div class="v"><select id="ppMode"><option value="" ${!s.playMode ? "selected" : ""}>${S.lang === "en" ? "Follow global" : "跟随全局"}</option><option value="speakers" ${s.playMode === "speakers" ? "selected" : ""}>${S.lang === "en" ? "Speakers only" : "仅扬声器"}</option><option value="mic" ${s.playMode === "mic" ? "selected" : ""}>${S.lang === "en" ? "Mic only" : "仅麦克风"}</option><option value="both" ${s.playMode === "both" ? "selected" : ""}>${S.lang === "en" ? "Both" : "双路"}</option></select></div></div>
-      <div class="field"><label>${S.lang === "en" ? "Voice trigger word (coming soon)" : "语音触发词（即将推出）"}</label><div class="v"><input type="text" id="ppVoice" value="${esc(s.voiceTrigger || "")}" placeholder="${S.lang === "en" ? "e.g. applause" : "例如：鼓掌"}"><span class="hint">${S.lang === "en" ? "Stored for future voice-trigger feature" : "已保存，语音触发功能将在后续版本启用"}</span></div></div>
+      <div class="field"><label>${S.lang === "en" ? "Voice trigger phrase" : "语音触发词"}</label><div class="v"><input type="text" id="ppVoice" value="${esc(s.voiceTrigger || "")}" placeholder="${S.lang === "en" ? "e.g. applause" : "例如：鼓掌"}"><span class="hint">${S.lang === "en" ? "Speak this phrase to play; enable in Settings → Voice trigger" : "说出该词即播放；需在 设置 → 语音触发 中开启"}</span></div></div>
       </div><div class="modal-f"><button class="btn primary" id="ppSave">${S.lang === "en" ? "Save" : "保存"}</button></div>`, "sm");
     $("#ppVolUse", m).onchange = (e) => { const on = e.target.value === "1"; $("#ppVol", m).disabled = !on; };
     $("#ppVol", m).oninput = (e) => { $("#ppVolV", m).textContent = e.target.value + "%"; };
@@ -125,10 +126,13 @@
     const tree = L.categories;
     $("#cntAll").textContent = L.sounds.length;
     $("#cntFav").textContent = L.sounds.filter((s) => s.favorite).length;
+    const groups = L.groups || [];
+    const groupHtml = groups.map((g) => `<div class="side-item" data-group="${g.id}" title="${esc(g.name)}" style="padding-left:10px"><span class="dot" style="--c:${esc(g.color || "#f5a524")}"></span><span class="tree-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(g.name)}</span><span class="cnt">${(g.soundIds || []).length}</span></div>`).join("");
     const box = $("#categoryTree");
-    box.innerHTML = tree.map((c) => renderCat(c, 0)).join("") +
+    box.innerHTML = (groupHtml ? `<div class="side-title">收藏分组</div>${groupHtml}` : "") + tree.map((c) => renderCat(c, 0)).join("") +
       `<div class="side-item" id="btnAddCat"><span class="ico">＋</span>新建分类</div>`;
     $$(".side-item[data-cat]", document).forEach((el) => el.classList.toggle("active", el.dataset.cat === (S.currentCat || "__all")));
+    $$(".side-item[data-group]", document).forEach((el) => el.classList.toggle("active", ("__group:" + el.dataset.group) === S.currentCat));
     const fl = $("#folderList");
     fl.innerHTML = `<div class="side-title">文件夹库 <button class="mini" id="btnAddFolder" title="添加文件夹库">＋</button></div>` +
       (L.folders.length ? L.folders.map((f) => `<div class="side-item" data-folder="${f.id}" title="${esc(f.path)}"><span class="ico">📁</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.path.split(/[\\/]/).pop() || f.path)}</span><span class="cnt">${f.count ?? 0}</span></div>`).join("") : `<div class="note" style="padding:4px 10px">选择一个路径，自动识别其中的音视频并保持同步。</div>`);
@@ -136,7 +140,8 @@
   function renderCat(c, depth) {
     const hk = c.hotkey ? `<span class="hk">${esc(hkLabel(c.hotkey))}</span>` : "";
     const path = catPathName(c.id);
-    let h = `<div class="side-item ${depth ? "child" : ""}" data-cat="${c.id}" title="${esc(path)}" style="padding-left:${10 + depth * 16}px"><span class="dot" style="--c:${esc(c.color || "#4f8cff")}"></span><span class="tree-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span>${hk}<span class="cnt">${c.count}</span></div>`;
+    const draggable = depth === 0 ? `draggable="true" data-catdrag="1"` : "";
+    let h = `<div class="side-item ${depth ? "child" : ""}" ${draggable} data-cat="${c.id}" title="${esc(path)}" style="padding-left:${10 + depth * 16}px"><span class="dot" style="--c:${esc(c.color || "#4f8cff")}"></span><span class="tree-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span>${hk}<span class="cnt">${c.count}</span></div>`;
     if (c.children?.length) h += c.children.map((s) => renderCat(s, depth + 1)).join("");
     return h;
   }
@@ -183,7 +188,7 @@
     const tags = (s.tags || []).map((t) => `<span class="tag" data-tagjump="${esc(t)}" style="padding:0 6px;font-size:10px;line-height:15px">${esc(t)}</span>`).join("");
     const badges = `${s.volume != null ? `<span class="badge vol" title="${S.lang === "en" ? "Custom volume" : "单独音量"} ${Math.round(s.volume * 100)}%">${Math.round(s.volume * 100)}%</span>` : ""}${s.playMode ? `<span class="badge mode-${s.playMode}">${{ mic: "🎙", speakers: "🔊", both: "🎙🔊" }[s.playMode]}</span>` : ""}`;
     const added = s.addedAt ? new Date(s.addedAt).toLocaleDateString() : "";
-    return `<tr data-id="${s.id}" class="${S.selected.has(s.id) ? "selected" : ""} ${s.missing ? "missing" : ""}">
+    return `<tr draggable="true" data-id="${s.id}" class="${S.selected.has(s.id) ? "selected" : ""} ${s.missing ? "missing" : ""}">
       <td class="c-idx" data-col="idx">${i + 1}</td>
       <td class="c-name" data-col="title"><div class="name">${s.favorite ? '<span class="fav">★</span>' : ""}${s.isVideo ? '<span class="video">视频</span>' : ""}<span class="title" title="${esc(s.path)}">${esc(s.title)}</span>${badges}${s.missing ? '<span class="missing">文件丢失</span>' : ""}${tags}</div></td>
       <td class="c-wave" data-col="wave" data-wave style="width:100px"></td>
