@@ -59,7 +59,7 @@ DEFAULT_SETTINGS: dict = {
     "tts": {"voice": "", "rate": 0, "pitch": 0, "volume": 100, "favVoices": []},
     "updates": {"check": True},
     "market": {"freesound_key": ""},
-    "ui": {"show_hotbar": True, "hotbar_rows": 2, "columns": ["idx", "title", "wave", "duration", "hotkey", "playcount", "path"], "show_waveform": True, "wizard_done": False, "overlay_mode": "playing", "overlay_opacity": 0.92, "overlay_size": [360, 236]},
+    "ui": {"show_hotbar": True, "hotbar_rows": 2, "columns": ["idx", "title", "wave", "duration", "hotkey", "playcount", "path"], "show_waveform": True, "wizard_done": False, "overlay_mode": "playing", "overlay_opacity": 0.92, "overlay_size": [320, 186]},
 }
 
 

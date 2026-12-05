@@ -21,8 +21,8 @@
   .card{
     position:absolute;inset:0;
     background:var(--bg);
-    border:1px solid var(--line); border-radius:20px; padding:13px 15px;
-    display:flex;flex-direction:column;gap:9px;
+    border:1px solid var(--line); border-radius:18px; padding:11px 13px;
+    display:flex;flex-direction:column;gap:7px;
     box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.10);
   }
   /* 顶部玻璃高光 */
@@ -32,12 +32,12 @@
   }
   .top{display:flex;align-items:center;gap:11px;cursor:grab;position:relative}
   .disc{
-    width:38px;height:38px;border-radius:50%;flex:none;position:relative;display:grid;place-items:center;
+    width:34px;height:34px;border-radius:50%;flex:none;position:relative;display:grid;place-items:center;
     background:radial-gradient(circle at 34% 30%,#8db9ff,#2f6fed 58%,#14347e);
     box-shadow:0 4px 12px rgba(47,111,237,.35), inset 0 1px 1px rgba(255,255,255,.28);
   }
-  .disc::before{content:"";position:absolute;inset:7px;border-radius:50%;border:1px dashed rgba(255,255,255,.30)}
-  .disc::after{content:"";width:10px;height:10px;border-radius:50%;background:#0b1226;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+  .disc::before{content:"";position:absolute;inset:6px;border-radius:50%;border:1px dashed rgba(255,255,255,.30)}
+  .disc::after{content:"";width:9px;height:9px;border-radius:50%;background:#0b1226;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
   .disc.playing{animation:spin 3s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
@@ -45,10 +45,10 @@
   .title .fav{color:#f5a524;font-size:12px}
   .sub{color:var(--muted);font-size:11px;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden}
   .sub .cat{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .btns{display:flex;gap:6px;position:relative}
+  .btns{display:flex;gap:5px;position:relative}
   .btns button{
-    width:30px;height:30px;border:1px solid var(--line);border-radius:999px;background:var(--bg-2);
-    color:var(--fg);cursor:pointer;font-size:13px;display:grid;place-items:center;
+    width:28px;height:28px;border:1px solid var(--line);border-radius:999px;background:var(--bg-2);
+    color:var(--fg);cursor:pointer;font-size:12px;display:grid;place-items:center;
     transition:background .12s,transform .08s,border-color .12s;
   }
   .btns button:hover{background:var(--hover);border-color:var(--acc);transform:translateY(-1px)}
@@ -57,9 +57,13 @@
   .btns #bPause:hover{filter:brightness(1.08);border-color:transparent}
   .bar{height:6px;border-radius:3px;background:var(--track);overflow:hidden}
   .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:3px;transition:width .1s linear;box-shadow:0 0 8px rgba(79,140,255,.35)}
-  .lvl{display:flex;align-items:flex-end;gap:2px;height:18px}
-  .lvl i{width:3px;height:3px;background:var(--track);border-radius:1.5px;transition:height .06s,background .06s}
+  .lvl{display:flex;align-items:flex-end;gap:1.5px;height:16px}
+  .lvl i{width:2.5px;height:2px;background:var(--track);border-radius:1.5px;transition:height .05s,background .05s}
   .lvl i.on{background:linear-gradient(180deg,var(--acc2),var(--acc))}
+  /* 当前声音热键徽标 */
+  .hk{display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;border:1px solid var(--line);
+    background:var(--bg-2);color:var(--muted);font-size:9.5px;font-weight:600;letter-spacing:.2px;white-space:nowrap}
+  .sub .hk{color:var(--acc)}
   .idle .title{color:var(--muted)}
   .mode{padding:3px 9px;border-radius:999px;background:rgba(79,140,255,.16);border:1px solid rgba(79,140,255,.25);color:var(--acc);font-size:10px;font-weight:500;white-space:nowrap}
   .hb{display:none;gap:6px;margin-top:1px}
@@ -91,7 +95,7 @@
     <div class="disc" id="disc"></div>
     <div class="meta">
       <div class="title" id="title"><span id="titleText">未在播放</span></div>
-      <div class="sub"><span id="time">0:00 / 0:00</span><span class="mode" id="mode">扬声器</span><span class="cat" id="cat"></span></div>
+      <div class="sub"><span id="time">0:00 / 0:00</span><span class="mode" id="mode">扬声器</span><span class="hk" id="hk"></span><span class="cat" id="cat"></span></div>
     </div>
     <div class="btns">
       <button id="bPause" title="暂停 / 继续">⏯</button>
@@ -109,8 +113,11 @@ const q=s=>document.getElementById(s);
 const fmt=ms=>{ms=Math.max(0,ms||0);const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hkLabel=h=>{if(!h)return"";const M=m=>(m==="win"?"Win":m[0].toUpperCase()+m.slice(1));const p=(h.mods||[]).map(M);if(h.kind==="mouse")p.push("Mouse"+({"3":"Mid","4":"4","5":"5"}[h.key]||h.key));else if(h.kind==="numpad")p.push("Num"+h.code);else p.push(String(h.key||"").toUpperCase());return p.join(" + ")};
-let ws,state=null,hideTimer=null,LIB=null,hbPage=0;
-function bars(){const n=22;if(q('lvl').children.length!==n){q('lvl').innerHTML=Array.from({length:n},()=>'<i></i>').join('')}}
+let ws,state=null,hideTimer=null,LIB=null,hbPage=0,HK={};
+const BARS=28;
+let levelHist=[];
+function bars(){const n=BARS;if(q('lvl').children.length!==n){q('lvl').innerHTML=Array.from({length:n},()=>'<i></i>').join('')}}
+function hkFor(sid,sound){return HK[sid]||(sound&&sound.hotkey)||null}
 function catFlat(){const m={};const walk=list=>(list||[]).forEach(c=>{m[c.id]=c;if(c.children?.length)walk(c.children)});walk(LIB?.categories||[]);return m}
 function catName(cid){const m=catFlat();const chain=[];let cur=m[cid];let g=0;while(cur&&g++<32){chain.unshift(cur.name);cur=cur.parentId?m[cur.parentId]:null}return chain.join(' / ')}
 let _fitTimer=null;
@@ -132,10 +139,23 @@ function render(s){
   q('time').textContent=fmt(s.positionMs)+' / '+fmt(s.durationMs);
   q('mode').textContent=(s.mode==='mic'?'麦克风':s.mode==='speakers'?'扬声器':'双路')+(s.workflow?' · 任务流 '+(s.workflow.step+1)+'/'+s.workflow.total:'')+(s.queue&&s.queue.length?' · 队列 '+s.queue.length:'');
   q('cat').textContent=cur?(catName(cur.categoryId)||''):'';
+  const hkEl=q('hk');const hk=cur?hkFor(cur.id,cur):null;const hkTxt=hk?hkLabel(hk):'';
+  hkEl.textContent=hkTxt;hkEl.style.display=hkTxt?'inline-flex':'none';
   q('bPause').textContent=playing?'⏸':'▶';
   q('prog').style.width=(s.durationMs?Math.min(100,s.positionMs/s.durationMs*100):0)+'%';
+  // 频谱律动：优先后端分频段能量，无频谱时回退电平峰值；快速起、缓慢回落
+  const spec=s.spectrum||[];
   const lvl=s.level||0;
-  [...q('lvl').children].forEach((el,i)=>{const t=(i+1)/22;const on=lvl>t;el.classList.toggle('on',on);el.style.height=on?Math.max(6,Math.min(17,4+lvl*15)):2+'px'});
+  if(!levelHist.length)levelHist=new Array(BARS).fill(0);
+  [...q('lvl').children].forEach((el,i)=>{
+    let v;
+    if(spec.length===BARS) v=spec[i];
+    else {const t=(i+1)/BARS; v=lvl>t?lvl:0;}
+    const target=v>0?Math.max(6,Math.min(15,4+v*13)):2;
+    levelHist[i]=target>levelHist[i]?target:levelHist[i]*0.82;
+    const h=Math.max(2,levelHist[i]);
+    el.classList.toggle('on',h>3);el.style.height=h+'px';
+  });
   const wf=s.workflow;q('wf').classList.toggle('on',!!wf);
   if(wf){q('wfText').textContent=(wf.name||'任务流')+' '+(wf.step+1)+'/'+wf.total+(wf.delayUntil?' · 等待':'');const p=q('wfProg');p.classList.toggle('wait',!!wf.delayUntil);p.style.width=((wf.step+(wf.delayUntil?1:0.5))/Math.max(1,wf.total)*100)+'%'}
   fitOverlay();
@@ -147,13 +167,13 @@ function renderHotbar(){
     if(op!=null) q('card').style.opacity=op;
     const byId={};(lib.sounds||[]).forEach(s=>byId[s.id]=s);
     const hb=lib.hotbar||{};const pages=hb.pages||[];const colors=hb.colors||{};
-    const hkMap={};(hb.hotkeys||[]).forEach(h=>{if(h&&h.soundId)hkMap[h.soundId]=h.hotkey});
+    HK={};(hb.hotkeys||[]).forEach(h=>{if(h&&h.soundId)HK[h.soundId]=h.hotkey});
     const total=pages.length;
     hbPage=Math.max(0,Math.min(hbPage,Math.max(0,total-1)));
     const items=(pages[hbPage]||[]).slice(0,6);
     const el=q('hb');el.classList.toggle('on',total>0&&items.length>0);
     const nav=total>1?`<div class="hb-nav"><button id="hbPrev" title="上一页">‹</button><span>${hbPage+1} / ${total}</span><button id="hbNext" title="下一页">›</button></div>`:'';
-    el.innerHTML=`<div class="hb-grid">${items.map(sid=>{const s=byId[sid];const t=s?s.title:'?';const hk=hkMap[sid]||(s&&s.hotkey);const hkTxt=hk?hkLabel(hk):'';return `<button title="${esc(t)}${hkTxt?'（'+hkTxt+'）':''}" data-sid="${sid}" style="--c:${colors[sid]||'#4f8cff'}"><span class="t-name">${esc(t)}</span>${hkTxt?`<span class="t-hk">${esc(hkTxt)}</span>`:''}</button>`}).join('')}</div>${nav}`;
+    el.innerHTML=`<div class="hb-grid">${items.map(sid=>{const s=byId[sid];const t=s?s.title:'?';const hk=HK[sid]||(s&&s.hotkey);const hkTxt=hk?hkLabel(hk):'';return `<button title="${esc(t)}${hkTxt?'（'+hkTxt+'）':''}" data-sid="${sid}" style="--c:${colors[sid]||'#4f8cff'}"><span class="t-name">${esc(t)}</span>${hkTxt?`<span class="t-hk">${esc(hkTxt)}</span>`:''}</button>`}).join('')}</div>${nav}`;
     [...el.querySelectorAll('.hb-grid button')].forEach(b=>b.onclick=()=>fetch('/api/sounds/'+b.dataset.sid+'/play',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}));
     const prev=q('hbPrev'),next=q('hbNext');
     if(prev)prev.onclick=()=>{hbPage=(hbPage-1+total)%total;renderHotbar()};

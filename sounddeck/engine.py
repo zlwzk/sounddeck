@@ -20,6 +20,7 @@ from .bass import (
     BASS_STREAM_DECODE,
     BASS_SAMPLE_FLOAT,
     BASS_ATTRIB_VOL,
+    BASS_DATA_FFT1024,
     BassError,
     LoopbackRecorder,
     WasapiOutput,
@@ -719,6 +720,34 @@ class Engine:
         out = self.outputs.get("speakers") or (next(iter(self.outputs.values()), None))
         return round(out.peak, 3) if out else 0.0
 
+    def spectrum(self, buckets: int = 28) -> list[float]:
+        """轻量实时频谱：对 mixer 取一帧 FFT，按对数频率归并为 buckets 个频段能量（0~1）。
+
+        仅在监控线程调用（非音频回调），失败或空闲时返回空列表，前端回退用电平律动。
+        """
+        if not self.dec or self.status != "playing":
+            return []
+        try:
+            import ctypes
+            import numpy as np
+
+            fft = (ctypes.c_float * 512)()
+            n = self.bass.bass.BASS_ChannelGetData(self.mixer, fft, BASS_DATA_FFT1024)
+            if n <= 0:
+                return []
+            spec = np.frombuffer(ctypes.string_at(fft, ctypes.sizeof(fft)), dtype=np.float32)[:512]
+            n = len(spec)
+            bands = np.logspace(np.log10(2), np.log10(max(3, n - 1)), buckets + 1).astype(int)
+            out: list[float] = []
+            for i in range(buckets):
+                lo, hi = int(bands[i]), max(int(bands[i]) + 1, int(bands[i + 1]))
+                seg = spec[lo:hi]
+                v = float(np.sqrt(np.mean(seg * seg))) if seg.size else 0.0
+                out.append(round(min(1.0, v * 1.6), 3))
+            return out
+        except Exception:
+            return []
+
     def state(self) -> dict:
         cur = self.current
         return {
@@ -729,6 +758,7 @@ class Engine:
             "by": self.started_by,
             "sound": cur,
             "level": round(self.level(), 3),
+            "spectrum": [],
             "speakerVolume": self.lib.settings.get("speaker_volume", 1.0),
             "micVolume": self.lib.settings.get("mic_volume", 1.0),
             "playMode": self.lib.settings.get("play_mode", "both"),
@@ -893,7 +923,7 @@ class Engine:
                     self._reap_fading()
                     # 读 self.dec 与判活必须在锁内：否则可能拿到一个刚被播放线程释放、句柄已被复用的解码器
                     dec = self.dec
-                    active_end = bool(dec) and self.bass.mix.BASS_Mixer_ChannelIsActive(dec) == 0
+                    active_end = bool(dec) and not self.paused and self.bass.mix.BASS_Mixer_ChannelIsActive(dec) == 0
                 # 片段区间：播到结束秒即视为结束（与自然播完走同一套收尾/队列流程）
                 seg_end = self._seg_end
                 over = (
@@ -913,7 +943,9 @@ class Engine:
                     if now - last_emit > 0.1:
                         last_emit = now
                         self._last_state_sig = sig
-                        self.emit("state", self.state())
+                        st = self.state()
+                        st["spectrum"] = self.spectrum()
+                        self.emit("state", st)
                 elif sig != self._last_state_sig:
                     # 暂停/空闲：状态是静态的，仅在指纹变化（暂停、切模式、改音量、队列变动等）时推一次
                     self._last_state_sig = sig

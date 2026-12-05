@@ -76,3 +76,23 @@ def test_overlay_fit_and_frontend_throttle():
     assert "inset:0" in overlay
     libjs = (ROOT / "sounddeck" / "web" / "app-library.js").read_text(encoding="utf-8")
     assert "length: 3" in libjs
+
+
+# ---------- v1.6.4：暂停续播回归 + 悬浮窗频谱/热键 ----------
+def test_paused_not_treated_as_ended():
+    engine = (ROOT / "sounddeck" / "engine.py").read_text(encoding="utf-8")
+    # 监控循环判活必须排除暂停态，否则暂停瞬间被误判结束、解码器被释放
+    assert "active_end = bool(dec) and not self.paused" in engine
+
+
+def test_player_pause_resume_routes_present():
+    server = (ROOT / "sounddeck" / "server.py").read_text(encoding="utf-8")
+    assert 'action == "pause"' in server
+    assert 'action == "resume"' in server
+
+
+def test_overlay_spectrum_and_hotkey_badge():
+    overlay = (ROOT / "sounddeck" / "web" / "overlay.html").read_text(encoding="utf-8")
+    assert "s.spectrum" in overlay
+    assert 'id="hk"' in overlay
+    assert "HK[sid]" in overlay

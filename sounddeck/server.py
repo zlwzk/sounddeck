@@ -1233,7 +1233,11 @@ class App:
         @api.post("/api/player/{action}")
         async def player(action: str, request: Request):
             body = await request.json() if await request.body() else {}
-            if action == "seek":
+            if action == "pause":
+                await asyncio.to_thread(self.engine.pause)
+            elif action == "resume":
+                await asyncio.to_thread(self.engine.resume)
+            elif action == "seek":
                 await asyncio.to_thread(self.engine.seek, float(body.get("ms", 0)))
             elif action == "jump":
                 await asyncio.to_thread(self.engine.jump, float(body.get("ms", 0)))
@@ -1879,4 +1883,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.6.3"
+__version__ = "1.6.4"

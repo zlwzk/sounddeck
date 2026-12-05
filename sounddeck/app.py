@@ -393,7 +393,12 @@ class Overlay:
         self._timer = None
         ui = app.lib.settings.get("ui", {}) or {}
         self._pos = ui.get("overlay_pos") or None
-        self._size = ui.get("overlay_size") or [360, 236]
+        saved_size = ui.get("overlay_size")
+        # 旧默认尺寸（360×236）平滑迁移到新的紧凑默认；用户手动调过的尺寸保持不变
+        if saved_size and saved_size != [360, 236]:
+            self._size = saved_size
+        else:
+            self._size = [320, 186]
 
     def create(self) -> None:
         import webview
