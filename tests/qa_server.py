@@ -1,7 +1,7 @@
 """QA 服务：进程内启动 App（绕过单实例互斥量），供 smoke_v130 / smoke_routes 连接。"""
 import os, sys, time
 from pathlib import Path
-sys.path.insert(0, r"E:\DoubaoProjects\sounddeck")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sounddeck.server import App
 
 data = Path(os.environ.get("APPDATA") or Path.home()) / "SoundDeck"

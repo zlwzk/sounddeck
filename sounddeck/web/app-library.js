@@ -111,10 +111,12 @@
       <div class="field"><label>${S.lang === "en" ? "Volume override" : "单独音量"}</label><div class="v"><select id="ppVolUse"><option value="0" ${s.volume == null ? "selected" : ""}>${S.lang === "en" ? "Follow global" : "跟随全局"}</option><option value="1" ${s.volume != null ? "selected" : ""}>${S.lang === "en" ? "Custom" : "单独设置"}</option></select><input type="range" id="ppVol" min="0" max="150" value="${Math.round((s.volume ?? 1) * 100)}" ${s.volume == null ? "disabled" : ""}><span id="ppVolV">${Math.round((s.volume ?? 1) * 100)}%</span></div></div>
       <div class="field"><label>${S.lang === "en" ? "Output mode" : "输出模式"}</label><div class="v"><select id="ppMode"><option value="" ${!s.playMode ? "selected" : ""}>${S.lang === "en" ? "Follow global" : "跟随全局"}</option><option value="speakers" ${s.playMode === "speakers" ? "selected" : ""}>${S.lang === "en" ? "Speakers only" : "仅扬声器"}</option><option value="mic" ${s.playMode === "mic" ? "selected" : ""}>${S.lang === "en" ? "Mic only" : "仅麦克风"}</option><option value="both" ${s.playMode === "both" ? "selected" : ""}>${S.lang === "en" ? "Both" : "双路"}</option></select></div></div>
       <div class="field"><label>${S.lang === "en" ? "Voice trigger phrase" : "语音触发词"}</label><div class="v"><input type="text" id="ppVoice" value="${esc(s.voiceTrigger || "")}" placeholder="${S.lang === "en" ? "e.g. applause" : "例如：鼓掌"}"><span class="hint">${S.lang === "en" ? "Speak this phrase to play; enable in Settings → Voice trigger" : "说出该词即播放；需在 设置 → 语音触发 中开启"}</span></div></div>
+      <div class="field"><label>${S.lang === "en" ? "Playback segment" : "播放片段"}</label><div class="v"><input type="number" id="ppStart" min="0" step="0.1" value="${s.startSec ?? ""}" placeholder="${S.lang === "en" ? "From (sec)" : "起点秒"}"><span class="hint">~</span><input type="number" id="ppEnd" min="0" step="0.1" value="${s.endSec ?? ""}" placeholder="${S.lang === "en" ? "To (sec)" : "终点秒"}"><span class="hint">${S.lang === "en" ? "Empty = whole track; saved per sound" : "留空=整段；保存后下次播放沿用该片段"}</span></div></div>
       </div><div class="modal-f"><button class="btn primary" id="ppSave">${S.lang === "en" ? "Save" : "保存"}</button></div>`, "sm");
     $("#ppVolUse", m).onchange = (e) => { const on = e.target.value === "1"; $("#ppVol", m).disabled = !on; };
     $("#ppVol", m).oninput = (e) => { $("#ppVolV", m).textContent = e.target.value + "%"; };
-    $("#ppSave", m).onclick = async () => { const patch = { tags: $("#ppTags", m).value.split(",").map((x) => x.trim()).filter(Boolean), playMode: $("#ppMode", m).value || null, voiceTrigger: $("#ppVoice", m).value.trim(), volume: $("#ppVolUse", m).value === "1" ? +$("#ppVol", m).value / 100 : null }; const r = await api(`/api/sounds/${s.id}`, "PATCH", patch); Object.assign(s, r); renderTable(); renderTagBar(); closeModal(); };
+    const segVal = (id) => { const v = $(id, m).value.trim(); if (v === "") return null; const n = parseFloat(v); return Number.isFinite(n) && n >= 0 ? n : null; };
+    $("#ppSave", m).onclick = async () => { const patch = { tags: $("#ppTags", m).value.split(",").map((x) => x.trim()).filter(Boolean), playMode: $("#ppMode", m).value || null, voiceTrigger: $("#ppVoice", m).value.trim(), volume: $("#ppVolUse", m).value === "1" ? +$("#ppVol", m).value / 100 : null, startSec: segVal("ppStart"), endSec: segVal("ppEnd") }; const r = await api(`/api/sounds/${s.id}`, "PATCH", patch); Object.assign(s, r); renderTable(); renderTagBar(); closeModal(); };
   }
   function catFlatMap() {
     const map = {};
@@ -188,14 +190,28 @@
   }
   async function renderMiniWaves() {
     if (!(S.lib?.settings?.ui?.show_waveform)) return;
+    const todo = [];
     for (const tr of $$("#soundRows tr")) {
       const s = S.lib.sounds.find((x) => x.id === tr.dataset.id); const cell = tr.querySelector("[data-wave]"); if (!s || !cell || cell.dataset.done || s.missing) continue;
       cell.dataset.done = "1";
       const key = s.path + "@" + (s.durationMs || 0);
       if (S.waveCache.has(key)) { cell.innerHTML = miniWaveSvg(s, S.waveCache.get(key)); continue; }
-      api(`/api/sounds/${s.id}/waveform?points=48`).then((p) => { S.waveCache.set(key, p); if (document.contains(cell)) cell.innerHTML = miniWaveSvg(s, p); }).catch(() => {});
-      if (S.waveCache.size > 3000) S.waveCache.clear();
+      todo.push({ s, cell, key });
     }
+    let idx = 0;
+    const worker = async () => {
+      while (idx < todo.length) {
+        const item = todo[idx++];
+        try {
+          const p = await api(`/api/sounds/${item.s.id}/waveform?points=48`);
+          S.waveCache.set(item.key, p);
+          if (document.contains(item.cell)) item.cell.innerHTML = miniWaveSvg(item.s, p);
+        } catch (_) {}
+      }
+    };
+    // 并发上限 3：避免首屏一次性上百条整段解码把 CPU/GIL 打满、饿死音频回调
+    await Promise.all(Array.from({ length: 3 }, worker));
+    if (S.waveCache.size > 3000) S.waveCache.clear();
   }
   function rowHtml(s, i) {
     const hkBar = (S.lib?.hotbar?.hotkeys || []).find((h) => h.soundId === s.id)?.hotkey;

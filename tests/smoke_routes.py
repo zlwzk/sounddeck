@@ -11,10 +11,10 @@ import urllib.request
 import wave
 from pathlib import Path
 
-sys.path.insert(0, r"E:\DoubaoProjects\sounddeck")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sounddeck.server import App  # noqa: E402
 
-app = App(Path(r"E:\DoubaoProjects\sounddeck\tests\data"))
+app = App(Path(__file__).resolve().parents[1] / "tests" / "data")
 app.port = 17895
 app.start()
 base = f"http://127.0.0.1:{app.port}"
@@ -60,7 +60,7 @@ with wave.open(str(tmp), "wb") as w:
     w.writeframes(b"".join(struct.pack("<h", int(5000 * math.sin(2 * math.pi * 440 * t / 48000))) * 2 for t in range(48000 * 2)))
 sid = json.loads(call("/api/sounds", "POST", {"paths": [str(tmp)]})[1])["added"][0]["id"]
 st, b = call(f"/api/sounds/{sid}/waveform?points=33"); ok("waveform param", st == 200 and len(json.loads(b)) == 33)
-st, b = call("/api/folders/preview?path=" + urllib.request.quote(r"E:\DoubaoProjects\sounddeck\tests\data")); ok("folder preview", st == 200)
+st, b = call("/api/folders/preview?path=" + urllib.request.quote(str(Path(__file__).resolve().parents[1] / "tests" / "data"))); ok("folder preview", st == 200)
 st, b = call("/icon-192.png"); ok("icon png", st == 200 and len(b) > 1000)
 st, b = call("/manifest.json"); ok("manifest", st == 200 and b"icons" in b)
 st, b = call("/sw.js"); ok("sw.js", st == 200)

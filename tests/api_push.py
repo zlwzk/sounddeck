@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(r"E:\DoubaoProjects\sounddeck")
+ROOT = Path(__file__).resolve().parents[1]
 REPO = "zlwzk/sounddeck"
 
 

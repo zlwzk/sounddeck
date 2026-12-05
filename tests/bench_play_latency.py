@@ -1,7 +1,7 @@
 """量化 v1.3.3 播放路径优化：对比 prescan 开/关的解码器创建耗时，以及响度分析耗时。"""
 import sys, time, tempfile
 from pathlib import Path
-sys.path.insert(0, r"E:\DoubaoProjects\sounddeck")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from sounddeck import media
 from sounddeck.bass import get_bass

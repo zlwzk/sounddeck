@@ -15,6 +15,17 @@ NATIVE_EXTS = {".mp3", ".wav", ".flac", ".opus", ".m4a", ".aac"}  # BASS 直接�
 VIDEO_EXTS = {".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".ts", ".m2ts"}
 WF_STEP_TYPES = ("sound", "random", "stop_all", "mode", "volume", "delay")  # 任务流步骤类型
 
+
+def _seg_sec(v) -> Optional[float]:
+    """片段区间秒数归一：空值/非法值 → None；否则保留非负浮点。"""
+    try:
+        if v is None or v == "":
+            return None
+        f = float(v)
+        return max(0.0, f) if f >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
 DEFAULT_SETTINGS: dict = {
     "play_mode": "both",  # both | speakers | mic
     "speaker_device": None,  # WASAPI 设备 id；None = 系统默认
@@ -316,6 +327,8 @@ class Library:
             "volume": None,  # None = 跟随全局；0.0–1.5 单独音量
             "playMode": None,  # None = 跟随全局；"speakers" | "mic" | "both"
             "voiceTrigger": "",  # 可选语音触发词
+            "startSec": None,  # 片段区间起点（秒），None = 从头
+            "endSec": None,  # 片段区间终点（秒），None = 到结尾
         }
         entry["py"] = search_py(entry["title"])
         if position == "begin":
@@ -325,8 +338,8 @@ class Library:
         return entry
 
     def set_sound_fields(self, sid: str, patch: dict) -> Optional[dict]:
-        """更新单个声音的可选属性（tags / volume / playMode / voiceTrigger）。"""
-        allowed = {"tags", "volume", "playMode", "voiceTrigger"}
+        """更新单个声音的可选属性（tags / volume / playMode / voiceTrigger / 片段区间）。"""
+        allowed = {"tags", "volume", "playMode", "voiceTrigger", "startSec", "endSec"}
         s = self.sound(sid)
         if not s:
             return None
@@ -338,6 +351,8 @@ class Library:
                 s[k] = (str(v or "")).strip()
             elif k == "tags":
                 s[k] = list(dict.fromkeys((str(t or "")).strip() for t in (v or []) if str(t or "").strip()))
+            elif k in ("startSec", "endSec"):
+                s[k] = _seg_sec(v)
             else:
                 s[k] = v
         if "tags" in patch:
@@ -651,6 +666,8 @@ class Library:
             s.setdefault("volume", None)
             s.setdefault("playMode", None)
             s.setdefault("voiceTrigger", "")
+            s.setdefault("startSec", None)
+            s.setdefault("endSec", None)
         return n
 
     # ---------- 文件夹库 ----------

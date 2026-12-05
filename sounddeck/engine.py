@@ -31,6 +31,16 @@ from .loudness import gain_for, measure_lufs, peak_dbfs
 MIC_HINTS = ("cable input", "cable in", "vb-audio", "voicemod", "voicemeeter", "virtual mic", "steam streaming microphone", "nvidia", "sonar")
 
 
+def _seg_num(v) -> Optional[float]:
+    """把片段区间字段解析为非负浮点；空值/非法值返回 None。"""
+    try:
+        if v is None or v == "":
+            return None
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 # ---------- 编辑器纯函数（numpy） ----------
 def _frame_rms_db(arr, sr: int, ch: int, win_ms: float = 20.0) -> "np.ndarray":
     import numpy as np
@@ -146,6 +156,7 @@ class Engine:
         self.autokeys = None  # 由 app 注入
         self.status = "stopped"
         self._stop_flag = False
+        self._seg_end: Optional[float] = None  # 当前片段区间结束秒（None = 整段）
         # 播放队列 / 任务流 / 试听
         self.queue: list[str] = []  # 声音 id 列表（接下来播放）
         self._queue_mode: Optional[str] = None
@@ -156,7 +167,11 @@ class Engine:
         self._preview_thread: Optional[threading.Thread] = None
         self._fading: list[tuple[int, float]] = []  # 正在淡出的 (dec, 到期时间)
         self._wf_cache: dict[tuple[str, int], list[float]] = {}
+        self._wf_file = self.lib.data_dir / "waveform.json"
+        self._wf_dirty = 0
+        self._wf_last_save = 0.0
         self._wf_sem = threading.Semaphore(2)  # 并发波形解码上限：避免列表刷新时几十个线程同时解码
+        self._load_wf_cache()
         self._mic_muted_for_rec = False
         self.mic_muted = False
         self._monitor = threading.Thread(target=self._monitor_loop, daemon=True, name="sd-monitor")
@@ -326,6 +341,33 @@ class Engine:
         except Exception:
             pass
 
+    def _load_wf_cache(self) -> None:
+        """启动时从磁盘恢复波形峰值缓存，避免每次重启都整段解码全部音频（冷启动卡顿主因）。"""
+        try:
+            raw = json.loads(self._wf_file.read_text(encoding="utf-8"))
+            for k, v in (raw or {}).items():
+                if isinstance(v, list) and len(v) == 2 and isinstance(v[1], list):
+                    points_s, _, path = k.partition("|")
+                    self._wf_cache[(path, int(points_s))] = (int(v[0]), v[1])
+        except Exception:
+            pass
+
+    def _save_wf_cache(self, force: bool = False) -> None:
+        """波形缓存落盘；按脏条目数 / 时间节流，避免每算一条都同步写文件。"""
+        now = time.time()
+        if not force and self._wf_dirty < 20 and now - self._wf_last_save < 5.0:
+            return
+        try:
+            if len(self._wf_cache) > 2000:
+                for _ in range(len(self._wf_cache) - 2000):
+                    self._wf_cache.pop(next(iter(self._wf_cache)))
+            data = {f"{points}|{path}": [mt, peaks] for (path, points), (mt, peaks) in self._wf_cache.items()}
+            self._wf_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            self._wf_dirty = 0
+            self._wf_last_save = now
+        except Exception:
+            pass
+
     def loudness_of(self, path: str, whole: bool = True) -> float:
         key = os.path.normcase(path)
         try:
@@ -462,6 +504,12 @@ class Engine:
                 self.bass.set_volume(dec, 0.0)
                 self.bass.slide_volume(dec, gain, fade_in)
             self.dec = dec
+            # 片段区间：跳到起点，到终点自动停止；下次播放沿用该区间
+            seg_start = _seg_num(sound.get("startSec"))
+            seg_end = _seg_num(sound.get("endSec"))
+            if seg_start and seg_start > 0:
+                self._set_pos(seg_start)
+            self._seg_end = seg_end if seg_end and seg_end > 0 else None
             self._dec_gain = gain
             self.current = sound
             self.current_mode = mode
@@ -595,6 +643,7 @@ class Engine:
         self._norm_cache.clear()
         self._save_norm_cache()
         self._wf_cache.clear()
+        self._save_wf_cache(force=True)
 
     def pause(self) -> None:
         with self.lock:
@@ -844,7 +893,16 @@ class Engine:
                     self._reap_fading()
                     # 读 self.dec 与判活必须在锁内：否则可能拿到一个刚被播放线程释放、句柄已被复用的解码器
                     dec = self.dec
-                    ended = bool(dec) and not self.paused and self.bass.mix.BASS_Mixer_ChannelIsActive(dec) == 0
+                    active_end = bool(dec) and self.bass.mix.BASS_Mixer_ChannelIsActive(dec) == 0
+                # 片段区间：播到结束秒即视为结束（与自然播完走同一套收尾/队列流程）
+                seg_end = self._seg_end
+                over = (
+                    bool(dec)
+                    and not self.paused
+                    and seg_end is not None
+                    and self.position_ms() / 1000.0 >= seg_end
+                )
+                ended = active_end or over
                 if ended:
                     self._on_ended()
                 now = time.time()
@@ -1217,6 +1275,8 @@ class Engine:
                 self._wf_cache[key] = (int(os.path.getmtime(path)), out)
                 if len(self._wf_cache) > 2000:
                     self._wf_cache.pop(next(iter(self._wf_cache)))
+                self._wf_dirty += 1
+                self._save_wf_cache()
             except OSError:
                 pass
         return out
@@ -1267,3 +1327,4 @@ class Engine:
             except Exception:
                 pass
         self.outputs.clear()
+        self._save_wf_cache(force=True)

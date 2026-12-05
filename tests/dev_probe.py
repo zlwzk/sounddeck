@@ -1,5 +1,6 @@
 import sys, threading, ctypes
-sys.path.insert(0, r"E:\DoubaoProjects\sounddeck")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sounddeck.bass import get_bass
 b = get_bass()
 b.bass.BASS_Init.restype = ctypes.c_int

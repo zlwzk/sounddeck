@@ -1,0 +1,78 @@
+"""v1.6.3 新能力与收口守卫自动化断言：
+
+- 片段区间（startSec / endSec）持久化、归一与默认补齐；
+- 波形磁盘缓存落盘/恢复；
+- 悬浮窗自适应路由与前端量高回调；
+- 前端波形请求并发上限。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from sounddeck.library import Library, _seg_sec
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+# ---------- 片段区间数值归一 ----------
+def test_seg_sec_normalize():
+    assert _seg_sec(None) is None
+    assert _seg_sec("") is None
+    assert _seg_sec("3.5") == 3.5
+    assert _seg_sec(0) == 0.0
+    assert _seg_sec(-1) is None
+    assert _seg_sec("abc") is None
+
+
+# ---------- 片段区间持久化 ----------
+def test_segment_persist_and_clear(tmp_path):
+    lib = Library(tmp_path)
+    a = lib.add_sound("a.wav", title="A")
+
+    # 新条目默认整段
+    assert a["startSec"] is None
+    assert a["endSec"] is None
+
+    lib.set_sound_fields(a["id"], {"startSec": "2.5", "endSec": "10"})
+    s = lib.sound(a["id"])
+    assert s["startSec"] == 2.5
+    assert s["endSec"] == 10
+
+    # 清空回整段
+    lib.set_sound_fields(a["id"], {"startSec": "", "endSec": None})
+    assert s["startSec"] is None
+    assert s["endSec"] is None
+
+
+def test_segment_default_backfill(tmp_path):
+    lib = Library(tmp_path)
+    b = lib.add_sound("b.wav", title="B")
+    b.pop("startSec", None)
+    b.pop("endSec", None)
+    lib.ensure_py()
+    assert b["startSec"] is None
+    assert b["endSec"] is None
+
+
+# ---------- 源码守卫 ----------
+def test_waveform_disk_cache_present():
+    engine = (ROOT / "sounddeck" / "engine.py").read_text(encoding="utf-8")
+    assert "_wf_file" in engine
+    assert "_save_wf_cache" in engine
+    assert "waveform.json" in engine
+    assert "_seg_end" in engine
+
+
+def test_overlay_resize_route_present():
+    server = (ROOT / "sounddeck" / "server.py").read_text(encoding="utf-8")
+    assert "/api/overlay/resize" in server
+    app = (ROOT / "sounddeck" / "app.py").read_text(encoding="utf-8")
+    assert "def resize" in app
+
+
+def test_overlay_fit_and_frontend_throttle():
+    overlay = (ROOT / "sounddeck" / "web" / "overlay.html").read_text(encoding="utf-8")
+    assert "fitOverlay" in overlay
+    assert "inset:0" in overlay
+    libjs = (ROOT / "sounddeck" / "web" / "app-library.js").read_text(encoding="utf-8")
+    assert "length: 3" in libjs

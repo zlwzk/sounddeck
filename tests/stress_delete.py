@@ -15,7 +15,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
-ROOT = Path(r"E:\DoubaoProjects\sounddeck")
+ROOT = Path(__file__).resolve().parents[1]
 ROUNDS = int(sys.argv[1]) if len(sys.argv) > 1 else 25
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 17899
 BASE = f"http://127.0.0.1:{PORT}"

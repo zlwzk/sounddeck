@@ -218,12 +218,17 @@ class App:
         self.hotkeys = HotkeyManager(self.lib, self.engine, self.handle_action, lambda: self._broadcast("hotkeys", {"enabled": self.hotkeys.enabled}))
         self.hotkeys.install_numcode()
         self.hotkeys.rebuild()
-        self.lib.ensure_py()
-        self._migrate_folder_partitions()
-        try:
-            media.cleanup_cache()
-        except Exception:
-            pass
+
+        def _deferred_init() -> None:
+            # 拼音补齐 / 旧库一次性迁移 / 缓存清理均非首次播放所必需，放后台避免拖慢启动
+            try:
+                self.lib.ensure_py()
+                self._migrate_folder_partitions()
+                media.cleanup_cache()
+            except Exception:
+                pass
+
+        threading.Thread(target=_deferred_init, daemon=True, name="sd-deferred-init").start()
         self._start_watchdog()
 
     def _migrate_folder_partitions(self) -> None:
@@ -747,6 +752,13 @@ class App:
             if self.overlay:
                 await asyncio.to_thread(self.overlay.hide)
             return {"visible": False}
+
+        @api.post("/api/overlay/resize")
+        async def overlay_resize(request: Request):
+            body = await request.json()
+            if self.overlay:
+                await asyncio.to_thread(self.overlay.resize, body.get("width"), body.get("height"))
+            return {"ok": True}
 
         @api.post("/api/editor/slice")
         async def editor_slice(request: Request):
@@ -1867,4 +1879,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.6.2"
+__version__ = "1.6.3"

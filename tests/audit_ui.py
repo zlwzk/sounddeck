@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-ROOT = Path(r"E:\DoubaoProjects\sounddeck\sounddeck")
+ROOT = Path(__file__).resolve().parents[1] / "sounddeck"
 html = (ROOT / "web/index.html").read_text("utf-8")
 js = "\n".join(p.read_text("utf-8") for p in sorted((ROOT / "web").glob("app-*.js")))
 remote = (ROOT / "web/remote.html").read_text("utf-8")

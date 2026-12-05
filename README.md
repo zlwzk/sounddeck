@@ -3,9 +3,15 @@
 > **Soundpad 全功能复刻 + 升级版**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.2-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.3-4f8cff)
 
 ---
+
+## ✨ v1.6.3 片段区间 · 悬浮窗黑边 · 冷启动提速
+
+- **自定义播放片段**：每条声音可单独设定「从第几秒起、到第几秒停」，保存后下次播放自动沿用；热栏、任务流、语音触发、遥控等所有播放入口统一按片段播放。
+- **悬浮窗黑边消除**：卡片铺满窗口并按内容高度自适应，不再在卡片下方露出固定窗口的黑色边带。
+- **冷启动提速**：迷你波形结果落盘缓存，重启直接命中、不再整段重解码；前端波形请求并发上限收敛到 3，避免首屏上百条解码占满 CPU / GIL 饿死音频回调；拼音补齐、旧库迁移、缓存清理等非关键初始化移到后台线程，主窗口与首次播放不再被阻塞。
 
 ## ✨ v1.6.2 流畅度与热键收口
 
@@ -140,7 +146,7 @@
 | | 首次使用向导 | 主题语言 → 虚拟麦 → 第一个文件夹 → 第一个热键 → 完成 |
 | | 中 / 英多语言 | 顶栏一键切换，手机遥控页同步 |
 | **手机遥控** | 热栏页 + 搜索 + 队列 | 底部五页：热栏 / 分类（含收藏、全部）/ 搜索（拼音、标签、排序）/ 队列与任务流 / 设置；长按出「下一首 / 入队 / 收藏」；可拖动进度、麦克风静音、触感反馈 |
-| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.6.2.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
+| **安装** | Inno Setup 安装包 | `SoundDeck-Setup-1.6.3.exe`：可选桌面图标、开机自启、装完即用；绿色版 exe 仍提供 |
 
 > 已知取舍：「把文件拖到桌面任意位置按住 Alt 即入库」需要全局拖放钩子，Windows 不允许拦截其他程序的拖放，因此改为**拖到常驻悬浮窗即入库**。
 
@@ -181,7 +187,7 @@
 
 ## 二、安装与首次使用
 
-1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.6.2.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
+1. 到 [Releases](../../releases) 下载 `SoundDeck-Setup-1.6.3.exe`（安装包，可选开机自启）或绿色版 `SoundDeck.exe`（单文件，无需安装）。
 2. **安装虚拟声卡**（只需一次，免费）：[VB-Audio Virtual Cable](https://vb-audio.com/Cable/) → 重启。首次启动的向导会引导你完成后续步骤。
 3. 运行 SoundDeck：
    - 「添加文件夹库」选择你的音效/游戏目录（例如游戏 `sound` 目录），自动识别并显示时长。

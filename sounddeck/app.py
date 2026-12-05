@@ -520,6 +520,18 @@ class Overlay:
     def mode(self) -> str:
         return self.app.lib.settings.get("ui", {}).get("overlay_mode", "playing")
 
+    def resize(self, width: Optional[int] = None, height: Optional[int] = None) -> None:
+        """按前端量到的卡片实际尺寸自适应窗口，避免固定窗口高度在卡片下方露出黑边。"""
+        if self.win is None:
+            return
+        try:
+            w = int(width) if width else self.win.width
+            h = int(height) if height else self.win.height
+            if w > 120 and h > 60:
+                self.win.resize(w, h)
+        except Exception:
+            pass
+
     def apply_mode(self) -> None:
         """设置变更后同步：always → 常驻；playing → 空闲时隐藏；off → 隐藏。"""
         m = self.mode()
