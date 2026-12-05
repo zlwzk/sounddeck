@@ -31,7 +31,7 @@
     $("#wzTestMic", m).onclick = () => { const s = S.lib.sounds[0]; if (s) api(`/api/sounds/${s.id}/play`, "POST", { mode: "mic" }); };
     $("#wzFolder", m).onclick = () => folderDialog();
     $("#wzFiles", m).onclick = async () => { const files = await pickFiles(); if (files?.length) await api("/api/sounds", "POST", { paths: files }); loadLibrary(); };
-    $("#wzCap", m).onclick = async () => { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { hk = r.hotkey; $("#wzHk", m).textContent = r.label; } };
+    $("#wzCap", m).onclick = async () => { try { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { hk = r.hotkey; $("#wzHk", m).textContent = r.label; } else if (r.blocked) toast("该按键不可用", r.blocked, "err"); } catch (e) { toast("设置热键失败", e.message, "err"); } };
     $("#wzSkip", m).onclick = async () => { await save({ ui: { wizard_done: true } }); closeModal(); };
     $("#wzNext", m).onclick = async () => {
       if (step === 4 && hk) { const sid = $("#wzSound", m).value; await api(`/api/sounds/${sid}`, "PATCH", { hotkey: hk }); }
@@ -132,11 +132,11 @@
 
   // ---------- 热键捕获 ----------
   async function hotkeyDialog(s) {
-    const m = modal(`<div class="modal-h">设置热键<span class="x tb">✕</span></div><div class="modal-b"><div class="hotkey-capture" id="hkCap">点击此处，然后按下组合键…</div><div class="note">支持单键（F1、Home）、Ctrl/Alt/Shift/Win 组合、鼠标侧键（Ctrl+Mouse4）、小键盘 Alt+数字码（在设置中启用）。Esc 取消，Del/Backspace 清除。</div></div><div class="modal-f"><button class="btn danger" id="hkClear">清除热键</button><button class="btn" id="hkCancel">取消</button></div>`, "sm");
+    const m = modal(`<div class="modal-h">设置热键<span class="x tb">✕</span></div><div class="modal-b"><div class="hotkey-capture" id="hkCap">点击此处，然后按下组合键…</div><div class="note">推荐 Ctrl / Alt / Shift + 字母 / F 键，或鼠标侧键加修饰键；已避开 Alt+F4、Win 组合、Esc、方向键、WASD、空格等系统 / 游戏常用键。Esc 取消。</div></div><div class="modal-f"><button class="btn danger" id="hkClear">清除热键</button><button class="btn" id="hkCancel">取消</button></div>`, "sm");
     const cap = $("#hkCap", m);
     cap.onclick = async () => {
       cap.className = "hotkey-capture wait"; cap.textContent = "请按下组合键…";
-      try { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { await api(`/api/sounds/${s.id}`, "PATCH", { hotkey: r.hotkey }); toast("热键已设置", r.label, "ok"); closeModal(); } else { cap.className = "hotkey-capture"; cap.textContent = "已取消，点击重试"; } }
+      try { const r = await api("/api/hotkeys/capture", "POST", {}); if (r.hotkey) { await api(`/api/sounds/${s.id}`, "PATCH", { hotkey: r.hotkey }); toast("热键已设置", r.label, "ok"); closeModal(); } else if (r.blocked) { cap.className = "hotkey-capture"; cap.textContent = "✕ " + r.blocked; toast("该按键不可用", r.blocked, "err"); } else { cap.className = "hotkey-capture"; cap.textContent = "已取消，点击重试"; } }
       catch (e) { cap.textContent = e.message; cap.className = "hotkey-capture"; }
     };
     $("#hkClear", m).onclick = async () => { await api(`/api/sounds/${s.id}`, "PATCH", { hotkey: null }); closeModal(); };

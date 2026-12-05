@@ -43,6 +43,48 @@ SPECIAL_ACTIONS = {
 }
 
 
+# ---------- 快捷键黑名单：避开系统快捷键、窗口控制键与游戏常用操作键 ----------
+# 无修饰时禁止绑定的系统 / 窗口控制 / 游戏导航键
+FORBIDDEN_BARE_KEYS = {
+    "esc", "tab", "f10", "f12", "print screen", "pause",
+    "delete", "backspace", "up", "down", "left", "right",
+    "home", "end", "insert", "page up", "page down", "space",
+}
+# 无修饰时禁止的游戏移动键（WASD）
+FORBIDDEN_BARE_CHARS = set("wasd")
+
+
+def validate_hotkey(hk: Optional[dict]) -> tuple[bool, str]:
+    """校验热键是否允许绑定。返回 (是否通过, 拒绝原因)；通过时原因为空串。"""
+    if not hk:
+        return True, ""
+    kind = hk.get("kind")
+    mods = [m.lower() for m in (hk.get("mods") or []) if m]
+    key = (hk.get("key") or "").lower()
+
+    if kind == "numpad":
+        return True, ""  # 小键盘数字码由修饰键统一触发，单独管理
+
+    if kind == "mouse":
+        if not mods:
+            return False, "鼠标侧键 / 中键需搭配 Ctrl / Alt / Shift 修饰键，避免游戏误触"
+        return True, ""
+
+    if not key:
+        return False, "未识别到按键"
+    if "win" in mods:
+        return False, "Win 组合属于系统快捷键，已禁止绑定"
+    if key == "f4" and "alt" in mods:
+        return False, "Alt+F4 是关闭窗口快捷键，已禁止绑定"
+
+    if not mods:
+        if key in FORBIDDEN_BARE_KEYS:
+            return False, f"「{key}」是系统 / 游戏常用键，需搭配修饰键使用"
+        if len(key) == 1 and key in FORBIDDEN_BARE_CHARS:
+            return False, "WASD 是游戏移动键，需搭配修饰键使用"
+    return True, ""
+
+
 class HotkeyManager:
     """把库里的热键注册到系统；库变化时 rebuild()。"""
 
@@ -302,9 +344,19 @@ def hotkey_to_combo(hk: dict) -> Optional[str]:
     return "+".join(parts)
 
 
-def capture_next_hotkey(timeout: float = 10.0) -> Optional[dict]:
-    """阻塞等待用户按下组合键（用于“录制热键”）。Esc 取消。"""
+def capture_next_hotkey(timeout: float = 10.0) -> dict:
+    """阻塞等待用户按下组合键（用于“录制热键”）。Esc 取消。
+
+    返回 ``{"hotkey": dict|None, "blocked": str}``；``blocked`` 记录最近一次被黑名单拒绝的原因。
+    """
     result: dict = {}
+
+    def _accept(hk: dict) -> None:
+        ok, reason = validate_hotkey(hk)
+        if ok:
+            result["hotkey"] = hk
+        else:
+            result["blocked"] = reason  # 不结束录制，继续等待合法按键
 
     def hook(event):
         if event.event_type != "down":
@@ -318,25 +370,25 @@ def capture_next_hotkey(timeout: float = 10.0) -> Optional[dict]:
             return
         if len(name) == 1 or name.startswith("f") or name in ("home", "end", "insert", "delete", "page up", "page down", "up", "down", "left", "right", "space", "tab", "print screen", "pause"):
             if name.startswith("num "):
-                result["hotkey"] = {"kind": "key", "mods": mods, "key": name.replace("num ", "num")}
+                _accept({"kind": "key", "mods": mods, "key": name.replace("num ", "num")})
             else:
-                result["hotkey"] = {"kind": "key", "mods": mods, "key": name}
+                _accept({"kind": "key", "mods": mods, "key": name})
             return False
 
     handle = keyboard.hook(hook, suppress=False)
 
     def on_mouse(x, y, button, pressed) -> None:
-        if pressed and current_mods():
+        if pressed:
             key = {"x1": "4", "x2": "5", "middle": "3"}.get(button)
             if key:
-                result["hotkey"] = {"kind": "mouse", "mods": current_mods(), "key": key}
+                _accept({"kind": "mouse", "mods": current_mods(), "key": key})
 
     mh = mouse.on_button(on_mouse, types=("x1", "x2", "middle"))
     t0 = time.time()
-    while time.time() - t0 < timeout and not result:
+    while time.time() - t0 < timeout and "hotkey" not in result and not result.get("cancel"):
         time.sleep(0.02)
     keyboard.unhook(handle)
     mouse.unhook(mh)
     if result.get("cancel"):
-        return None
-    return result.get("hotkey")
+        return {"hotkey": None, "blocked": ""}
+    return {"hotkey": result.get("hotkey"), "blocked": result.get("blocked", "")}

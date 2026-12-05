@@ -1,40 +1,47 @@
 /* SoundDeck UI · library 模块（由 app.js 拆分，按 index.html 顺序加载，共享全局作用域） */
-  // ---------- 状态渲染 ----------
+  // ---------- 状态渲染（差量化：仅在值变化时写 DOM，避免播放时 10Hz 无效重绘）----------
   function renderState() {
     const st = S.state; if (!st) return;
-    $("#timePos").textContent = fmt(st.positionMs);
-    $("#timeDur").textContent = fmt(st.durationMs);
+    const C = (S._rState = S._rState || {});
+    const setText = (id, v) => { if (C[id] !== v) { C[id] = v; const el = $(id); if (el) el.textContent = v; } };
+    const setWidth = (id, v) => { if (C[id] !== v) { C[id] = v; const el = $(id); if (el) el.style.width = v; } };
+    const setVal = (id, v) => { if (C[id] !== v) { C[id] = v; const el = $(id); if (el) el.value = v; } };
+    const setCls = (id, cls, on) => { if (C[id + cls] !== on) { C[id + cls] = on; const el = $(id); if (el) el.classList.toggle(cls, on); } };
+    setText("#timePos", fmt(st.positionMs));
+    setText("#timeDur", fmt(st.durationMs));
     const pct = st.durationMs ? Math.min(100, (st.positionMs / st.durationMs) * 100) : 0;
-    const fill = $("#seekFill");
-    fill.style.width = pct + "%";
-    fill.classList.toggle("mic", st.mode !== "speakers" && st.status !== "stopped");
-    $("#seekLevel").style.width = Math.min(100, st.level * 100) + "%";
-    $("#btnPlayPause").textContent = st.status === "playing" ? "⏸" : "▶";
-    $("#btnPlayPause").classList.toggle("on", st.status === "playing");
-    $("#btnRepeat").classList.toggle("on", !!st.repeat);
-    $("#btnContinue").classList.toggle("on", !!st.continue);
+    setWidth("#seekFill", pct + "%");
+    setCls("#seekFill", "mic", st.mode !== "speakers" && st.status !== "stopped");
+    setWidth("#seekLevel", Math.min(100, st.level * 100) + "%");
+    setText("#btnPlayPause", st.status === "playing" ? "⏸" : "▶");
+    setCls("#btnPlayPause", "on", st.status === "playing");
+    setCls("#btnRepeat", "on", !!st.repeat);
+    setCls("#btnContinue", "on", !!st.continue);
     const by = st.by || "ui";
     const srcMap = { ui: "界面", hotkey: "热键", remote: "遥控", workflow: "工作流", preview: "试听", voice: "🎙 语音触发" };
     const badge = $("#nowSrc");
     if (st.sound) {
-      $("#nowTitle").textContent = `${st.sound.title}${st.mode === "mic" ? "  · 仅麦克风" : st.mode === "speakers" ? "  · 仅扬声器" : ""}`;
-      badge.textContent = srcMap[by] || by;
-      badge.classList.toggle("voice", by === "voice");
-      badge.hidden = by === "ui";
+      setText("#nowTitle", `${st.sound.title}${st.mode === "mic" ? "  · 仅麦克风" : st.mode === "speakers" ? "  · 仅扬声器" : ""}`);
+      setText("#nowSrc", srcMap[by] || by);
+      setCls("#nowSrc", "voice", by === "voice");
+      if (C["#nowSrcHidden"] !== (by === "ui")) { C["#nowSrcHidden"] = by === "ui"; badge.hidden = by === "ui"; }
     } else if (st.status === "stopped") {
-      $("#nowTitle").textContent = "未播放";
-      badge.hidden = true;
+      setText("#nowTitle", "未播放");
+      if (C["#nowSrcHidden"] !== true) { C["#nowSrcHidden"] = true; badge.hidden = true; }
     }
-    $("#spkVol").value = Math.round((st.speakerVolume ?? 1) * 100);
-    $("#micVol").value = Math.round((st.micVolume ?? 1) * 100);
-    $("#micLevel").style.height = Math.min(100, st.level * 130) + "%";
+    setVal("#spkVol", Math.round((st.speakerVolume ?? 1) * 100));
+    setVal("#micVol", Math.round((st.micVolume ?? 1) * 100));
+    const micLvl = Math.min(100, st.level * 130) + "%";
+    if (C["#micLevel"] !== micLvl) { C["#micLevel"] = micLvl; const el = $("#micLevel"); if (el) el.style.height = micLvl; }
     const modeName = { both: "双路", speakers: "扬声器", mic: "麦克风" }[st.playMode] || "双路";
-    const mb = $("#modeBtn"); mb.textContent = modeName; mb.title = `播放模式：${modeName}（点击切换）`;
-    mb.classList.toggle("on", st.playMode !== "both");
-    $("#hotkeyBtn").classList.toggle("on", !!st.hotkeysEnabled);
-    $("#autokeyBtn").classList.toggle("on", !!st.autokeysEnabled);
-    $("#btnRecord").classList.toggle("recording", !!st.recording);
-    $("#statusDevices").textContent = Object.entries(st.outputs || {}).map(([k, v]) => `${k === "mic" ? "麦克风" : "扬声器"}→${v.device}`).join("  |  ") || "未检测到输出设备";
+    setText("#modeBtn", modeName);
+    setCls("#modeBtn", "on", st.playMode !== "both");
+    if (C["#modeBtnTitle"] !== modeName) { C["#modeBtnTitle"] = modeName; const mb = $("#modeBtn"); if (mb) mb.title = `播放模式：${modeName}（点击切换）`; }
+    setCls("#hotkeyBtn", "on", !!st.hotkeysEnabled);
+    setCls("#autokeyBtn", "on", !!st.autokeysEnabled);
+    setCls("#btnRecord", "recording", !!st.recording);
+    const dev = Object.entries(st.outputs || {}).map(([k, v]) => `${k === "mic" ? "麦克风" : "扬声器"}→${v.device}`).join("  |  ") || "未检测到输出设备";
+    setText("#statusDevices", dev);
   }
 
   // ---------- 库 ----------
@@ -191,7 +198,9 @@
     }
   }
   function rowHtml(s, i) {
-    const hk = s.hotkey ? `<span class="hk" data-hk="${s.id}">${esc(hkLabel(s.hotkey))}</span>` : `<span class="hk" data-hk="${s.id}" style="opacity:.45">${T("设置")}</span>`;
+    const hkBar = (S.lib?.hotbar?.hotkeys || []).find((h) => h.soundId === s.id)?.hotkey;
+    const hkObj = s.hotkey || hkBar;
+    const hk = hkObj ? `<span class="hk" data-hk="${s.id}" title="${hkBar && !s.hotkey ? (S.lang === "en" ? "Hotbar hotkey" : "热栏热键") : ""}">${esc(hkLabel(hkObj))}</span>` : `<span class="hk" data-hk="${s.id}" style="opacity:.45">${T("设置")}</span>`;
     const folder = s.path.split(/[\\/]/).slice(-2, -1)[0] || "";
     const catChain = catPathName(s.categoryId) || folder;
     const dur = s.durationMs ? `<span class="dur ${s.isVideo ? "video" : ""}" title="${s.isVideo ? (S.lang === "en" ? "Video (audio auto-extracted)" : "视频文件（自动提取音轨）") : "音频"}">${fmt(s.durationMs)}</span>` : `<span class="dur" style="opacity:.5">--:--</span>`;

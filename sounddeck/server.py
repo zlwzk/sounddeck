@@ -22,12 +22,21 @@ from fastapi.staticfiles import StaticFiles
 from . import media, logs, lan, usb
 from .voice import VoiceTrigger, download_model
 from .engine import Engine
-from .hotkeys import SPECIAL_ACTIONS, capture_next_hotkey
+from .hotkeys import SPECIAL_ACTIONS, capture_next_hotkey, validate_hotkey
 from .library import Library, fmt_duration, hotkey_label
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 PIPE_NAME = "sounddeck_remote_control"
 RELEASE_URL = "https://github.com/zlwzk/sounddeck/releases/latest"
+
+
+def _check_hotkey(hk) -> None:
+    """保存热键前做黑名单二次校验：拒绝 Alt+F4 / Win 组合 / 游戏常用键等。"""
+    if not hk:
+        return
+    ok, reason = validate_hotkey(hk)
+    if not ok:
+        raise HTTPException(400, reason)
 
 
 def parse_release_assets(assets: list) -> dict:
@@ -470,6 +479,8 @@ class App:
         @api.post("/api/settings")
         async def settings(request: Request):
             patch = await request.json()
+            for _act, _hk in (patch.get("special_hotkeys") or {}).items():
+                _check_hotkey(_hk)
             old_devices = (self.lib.settings.get("speaker_device"), self.lib.settings.get("mic_device"), tuple(self.lib.settings.get("mic_devices") or []))
             self.lib.update_settings(patch)
             changed = old_devices != (self.lib.settings.get("speaker_device"), self.lib.settings.get("mic_device"), tuple(self.lib.settings.get("mic_devices") or []))
@@ -553,6 +564,7 @@ class App:
             if "name" in body:
                 self.lib.rename_category(cid, body["name"])
             if "hotkey" in body:
+                _check_hotkey(body["hotkey"])
                 self.lib.set_category_hotkey(cid, body["hotkey"])
                 if self.hotkeys:
                     self.hotkeys.rebuild()
@@ -620,6 +632,7 @@ class App:
             if "favorite" in body:
                 s["favorite"] = bool(body["favorite"])
             if "hotkey" in body:
+                _check_hotkey(body["hotkey"])
                 self.lib.set_hotkey(sid, body["hotkey"])
                 if self.hotkeys:
                     self.hotkeys.rebuild()
@@ -1356,8 +1369,9 @@ class App:
 
         @api.post("/api/hotkeys/capture")
         async def hotkey_capture():
-            hk = await asyncio.to_thread(capture_next_hotkey, 10.0)
-            return {"hotkey": hk, "label": hotkey_label(hk)}
+            res = await asyncio.to_thread(capture_next_hotkey, 10.0)
+            hk = res.get("hotkey")
+            return {"hotkey": hk, "label": hotkey_label(hk), "blocked": res.get("blocked", "")}
 
         @api.post("/api/hotkeys/toggle")
         async def hotkeys_toggle():
@@ -1440,6 +1454,7 @@ class App:
         @api.post("/api/hotbar/hotkey")
         async def hotbar_hotkey(request: Request):
             body = await request.json()
+            _check_hotkey(body.get("hotkey"))
             self.lib.hotbar_set_hotkey(body["soundId"], body.get("hotkey"))
             if self.hotkeys:
                 self.hotkeys.rebuild()
@@ -1852,4 +1867,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.6.1"
+__version__ = "1.6.2"

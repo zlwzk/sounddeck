@@ -6,13 +6,13 @@
 <title>SoundDeck 悬浮窗</title>
 <style>
   :root{
-    --bg:rgba(24,27,38,.58); --bg-2:rgba(255,255,255,.09); --hover:rgba(255,255,255,.16);
+    --bg:rgba(26,30,42,.84); --bg-2:rgba(255,255,255,.09); --hover:rgba(255,255,255,.16);
     --fg:#eef1f8; --muted:#9aa3b6; --acc:#4f8cff; --acc2:#7c5cff;
     --line:rgba(255,255,255,.14); --track:rgba(255,255,255,.14);
     --shadow:0 18px 44px rgba(0,0,0,.42);
   }
   body.light{
-    --bg:rgba(255,255,255,.62); --bg-2:rgba(20,30,60,.07); --hover:rgba(20,30,60,.10);
+    --bg:rgba(255,255,255,.9); --bg-2:rgba(20,30,60,.07); --hover:rgba(20,30,60,.10);
     --fg:#1b2030; --muted:#647086; --acc:#2f6fed; --acc2:#7c5cff;
     --line:rgba(20,30,60,.12); --track:rgba(20,30,60,.12);
     --shadow:0 16px 38px rgba(20,30,60,.18);
@@ -21,7 +21,6 @@
   .card{
     position:absolute;inset:0 0 auto 0;
     background:var(--bg);
-    backdrop-filter:blur(24px) saturate(160%); -webkit-backdrop-filter:blur(24px) saturate(160%);
     border:1px solid var(--line); border-radius:20px; padding:13px 15px;
     display:flex;flex-direction:column;gap:9px;
     box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.10);
@@ -67,11 +66,15 @@
   .hb.on{display:flex;flex-direction:column;gap:6px}
   .hb-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
   .hb-grid button{
-    height:34px;border:1px solid var(--line);border-left:3px solid var(--c,#4f8cff);border-radius:12px;
-    background:var(--bg-2);color:var(--fg);cursor:pointer;font-size:11px;font-weight:500;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px 0 10px;
+    height:42px;border:1px solid var(--line);border-left:3px solid var(--c,#4f8cff);border-radius:12px;
+    background:var(--bg-2);color:var(--fg);cursor:pointer;
+    display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
+    padding:3px 8px 3px 10px;overflow:hidden;
     transition:background .12s,transform .08s,border-color .12s;
   }
+  .hb-grid button .t-name{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .hb-grid button .t-hk{font-size:9px;color:var(--muted);margin-top:2px;letter-spacing:.2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hb-grid button.on .t-hk{color:rgba(255,255,255,.82)}
   .hb-grid button:hover{background:var(--hover);border-color:rgba(255,255,255,.18);transform:translateY(-1px)}
   .hb-nav{display:flex;align-items:center;justify-content:center;gap:8px;font-size:10px;color:var(--muted)}
   .hb-nav button{width:20px;height:18px;border:1px solid var(--line);border-radius:6px;background:var(--bg-2);color:var(--fg);cursor:pointer;line-height:1}
@@ -104,6 +107,8 @@
 <script>
 const q=s=>document.getElementById(s);
 const fmt=ms=>{ms=Math.max(0,ms||0);const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hkLabel=h=>{if(!h)return"";const M=m=>(m==="win"?"Win":m[0].toUpperCase()+m.slice(1));const p=(h.mods||[]).map(M);if(h.kind==="mouse")p.push("Mouse"+({"3":"Mid","4":"4","5":"5"}[h.key]||h.key));else if(h.kind==="numpad")p.push("Num"+h.code);else p.push(String(h.key||"").toUpperCase());return p.join(" + ")};
 let ws,state=null,hideTimer=null,LIB=null,hbPage=0;
 function bars(){const n=22;if(q('lvl').children.length!==n){q('lvl').innerHTML=Array.from({length:n},()=>'<i></i>').join('')}}
 function catFlat(){const m={};const walk=list=>(list||[]).forEach(c=>{m[c.id]=c;if(c.children?.length)walk(c.children)});walk(LIB?.categories||[]);return m}
@@ -133,12 +138,13 @@ function renderHotbar(){
     if(op!=null) q('card').style.opacity=op;
     const byId={};(lib.sounds||[]).forEach(s=>byId[s.id]=s);
     const hb=lib.hotbar||{};const pages=hb.pages||[];const colors=hb.colors||{};
+    const hkMap={};(hb.hotkeys||[]).forEach(h=>{if(h&&h.soundId)hkMap[h.soundId]=h.hotkey});
     const total=pages.length;
     hbPage=Math.max(0,Math.min(hbPage,Math.max(0,total-1)));
     const items=(pages[hbPage]||[]).slice(0,6);
     const el=q('hb');el.classList.toggle('on',total>0&&items.length>0);
     const nav=total>1?`<div class="hb-nav"><button id="hbPrev" title="上一页">‹</button><span>${hbPage+1} / ${total}</span><button id="hbNext" title="下一页">›</button></div>`:'';
-    el.innerHTML=`<div class="hb-grid">${items.map(sid=>{const s=byId[sid];const t=s?s.title:'?';return `<button title="${t}" data-sid="${sid}" style="--c:${colors[sid]||'#4f8cff'}">${t.slice(0,4)}</button>`}).join('')}</div>${nav}`;
+    el.innerHTML=`<div class="hb-grid">${items.map(sid=>{const s=byId[sid];const t=s?s.title:'?';const hk=hkMap[sid]||(s&&s.hotkey);const hkTxt=hk?hkLabel(hk):'';return `<button title="${esc(t)}${hkTxt?'（'+hkTxt+'）':''}" data-sid="${sid}" style="--c:${colors[sid]||'#4f8cff'}"><span class="t-name">${esc(t)}</span>${hkTxt?`<span class="t-hk">${esc(hkTxt)}</span>`:''}</button>`}).join('')}</div>${nav}`;
     [...el.querySelectorAll('.hb-grid button')].forEach(b=>b.onclick=()=>fetch('/api/sounds/'+b.dataset.sid+'/play',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}));
     const prev=q('hbPrev'),next=q('hbNext');
     if(prev)prev.onclick=()=>{hbPage=(hbPage-1+total)%total;renderHotbar()};

@@ -65,9 +65,14 @@
       if (el.placeholder && I18N[el.placeholder]) el.placeholder = I18N[el.placeholder];
     }
   };
-  let translateQueued = false;
-  new MutationObserver(() => { if (translateQueued || S.lang !== "en") return; translateQueued = true; queueMicrotask(() => { translateQueued = false; translateDom(document.body); }); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-  const applyLang = () => { document.documentElement.lang = S.lang === "en" ? "en" : "zh-CN"; $$("[data-i18n]").forEach((el) => { el.textContent = T(el.dataset.i18n); }); $$("[data-i18n-title]").forEach((el) => { el.title = T(el.dataset.i18nTitle); }); translateDom(document.body); };
+  let translateQueued = false, _trObserver = null;
+  const ensureObserver = () => {
+    if (S.lang !== "en") { _trObserver?.disconnect(); _trObserver = null; return; }
+    if (_trObserver) return;
+    _trObserver = new MutationObserver(() => { if (translateQueued) return; translateQueued = true; queueMicrotask(() => { translateQueued = false; translateDom(document.body); }); });
+    _trObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  };
+  const applyLang = () => { document.documentElement.lang = S.lang === "en" ? "en" : "zh-CN"; $$("[data-i18n]").forEach((el) => { el.textContent = T(el.dataset.i18n); }); $$("[data-i18n-title]").forEach((el) => { el.title = T(el.dataset.i18nTitle); }); translateDom(document.body); ensureObserver(); };
 
   // ---------- Toast ----------
   function toast(title, desc = "", kind = "") {

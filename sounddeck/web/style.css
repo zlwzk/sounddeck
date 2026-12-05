@@ -303,7 +303,6 @@ body[data-density="compact"] .transport { padding: 5px 12px; }
 .sounds.hide-idx [data-col="idx"], .sounds.hide-duration [data-col="duration"], .sounds.hide-hotkey [data-col="hotkey"], .sounds.hide-playcount [data-col="playcount"], .sounds.hide-path [data-col="path"], .sounds.hide-wave [data-col="wave"], .sounds.hide-tags [data-col="tags"], .sounds.hide-added [data-col="added"] { display: none; }
 .miniwave { width: 96px; height: 22px; display: block; }
 .miniwave rect { fill: var(--accent); opacity: .55; }
-tr:hover .miniwave rect { opacity: .9; }
 tr.previewing td { background: rgba(79, 140, 255, .12) !important; }
 
 /* 队列 / 任务流抽屉 */
