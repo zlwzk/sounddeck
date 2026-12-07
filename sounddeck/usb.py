@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -120,6 +121,106 @@ def devices_status() -> list[tuple[str, str]]:
 
 def devices() -> list[str]:
     return [serial for serial, state in devices_status() if state == "device"]
+
+
+_STATE_LABEL = {
+    "device": "已连接",
+    "unauthorized": "未授权：请在手机弹窗中点「允许 USB 调试」",
+    "offline": "离线：重插数据线或重启手机后重试",
+    "recovery": "恢复模式",
+    "no device": "无设备",
+}
+
+
+def describe_state(state: str) -> str:
+    """把 adb 设备状态翻译为面向用户的可读提示。"""
+    return _STATE_LABEL.get(state or "", state or "未知")
+
+
+def reverse_list() -> set[int]:
+    """当前已存在的 reverse 转发本地端口集合（按 tcp:<port> 解析）。"""
+    adb = adb_path()
+    if not adb:
+        return set()
+    try:
+        proc = _run([adb, "reverse", "--list"], timeout=5.0)
+    except Exception:  # noqa: BLE001
+        return set()
+    ports: set[int] = set()
+    for line in (proc.stdout or "").splitlines():
+        match = re.search(r"tcp:(\d+)", line)
+        if match:
+            ports.add(int(match.group(1)))
+    return ports
+
+
+def _unreachable_hint(status: list[tuple[str, str]]) -> str:
+    """无授权设备时，按设备状态给出最贴切的排障提示。"""
+    states = {st for _, st in status}
+    if "unauthorized" in states:
+        return "手机尚未授权：请解锁手机，在弹出的「允许 USB 调试」对话框中点允许"
+    if "offline" in states:
+        return "设备离线：请重插数据线、或在手机上重新开关一次 USB 调试"
+    if not status:
+        return "未检测到 USB 设备（请插好数据线，并在开发者选项中开启「USB 调试」）"
+    return "设备暂不可用：请重插数据线后重试"
+
+
+def ensure_reverse(port: int) -> tuple[bool, str, list[str]]:
+    """幂等桥接：对所有已授权设备确保到 port 的 reverse 转发，已存在则不重复创建。
+
+    返回 (是否有设备成功桥接, 提示消息, 已桥接序列号列表)。
+    """
+    adb = adb_path()
+    if not adb:
+        return False, "未找到 adb（可在连接中心安装 Android platform-tools）", []
+
+    status = devices_status()
+    serials = devices()
+    if not serials:
+        return False, _unreachable_hint(status), []
+
+    existing = reverse_list()
+    bridged: list[str] = []
+    fail: list[str] = []
+    for serial in serials:
+        if port in existing:
+            bridged.append(serial)
+            continue
+        try:
+            proc = _run([adb, "-s", serial, "reverse", f"tcp:{port}", f"tcp:{port}"])
+        except Exception as e:  # noqa: BLE001
+            fail.append(f"{serial}: {e}")
+            continue
+        if proc.returncode == 0:
+            bridged.append(serial)
+        else:
+            detail = (proc.stderr or proc.stdout or "unknown").strip()
+            fail.append(f"{serial}: {detail}")
+
+    if bridged and not fail:
+        return True, f"已桥接 {len(bridged)} 台设备，手机打开 http://127.0.0.1:{port}/remote", bridged
+    if bridged and fail:
+        return True, f"已桥接 {len(bridged)} 台；失败 {len(fail)} 台（{'；'.join(fail)}）", bridged
+    return False, f"adb reverse 失败（{'；'.join(fail)}）", []
+
+
+def status(port: int, token: str = "") -> dict:
+    """聚合 USB 直连状态，供连接中心轮询展示。"""
+    adb = adb_path()
+    devs = [
+        {"serial": serial, "state": state, "label": describe_state(state)}
+        for serial, state in devices_status()
+    ]
+    bridged = bool(adb and port in reverse_list())
+    suffix = f"?token={token}" if token else ""
+    return {
+        "available": bool(adb),
+        "adb": adb or "",
+        "devices": devs,
+        "bridged": bridged,
+        "bridge_url": f"http://127.0.0.1:{port}/remote{suffix}",
+    }
 
 
 def reverse(port: int) -> tuple[bool, str]:

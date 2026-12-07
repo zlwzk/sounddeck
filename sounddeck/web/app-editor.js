@@ -79,8 +79,50 @@
   // ---------- 连接中心 ----------
   async function connectDialog() {
     const m = modal(`<div class="modal-h">手机遥控 · 连接中心<span class="x tb">✕</span></div><div class="modal-b">
-      <div class="qr"><img id="connQr" alt="二维码" style="visibility:hidden" /><div class="urls" id="connUrls"><div class="note">正在读取局域网地址…</div></div></div></div><div class="modal-f"><button class="btn" id="connClose">关闭</button></div>`, "sm");
-    $("#connClose", m).onclick = closeModal;
+      <div class="qr"><img id="connQr" alt="二维码" style="visibility:hidden" /><div class="urls" id="connUrls"><div class="note">正在读取局域网地址…</div></div></div>
+      <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+        <div class="note" style="margin:0 0 6px">📱 数据线直连（Android）：手机开启「开发者选项 → USB 调试」后插线即可，无需同一 Wi‑Fi，校园网 / 防火墙也不影响。</div>
+        <div id="usbStatus"></div>
+        <div class="url" id="usbUrlRow" style="display:none;margin-top:6px"><code id="usbUrlCode"></code><button class="mini" id="usbUrlCopy">复制</button></div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn sm" id="usbBridge">🔌 USB 桥接</button>
+          <button class="btn sm" id="usbInstall">⬇ 安装 adb</button>
+          <button class="btn sm" id="usbRepair">🛠 修复识别</button>
+        </div>
+      </div></div><div class="modal-f"><button class="btn" id="connClose">关闭</button></div>`, "sm");
+
+    let usbTimer = null;
+    const teardown = () => { if (usbTimer) { clearInterval(usbTimer); usbTimer = null; } };
+    $("#connClose", m).onclick = () => { teardown(); closeModal(); };
+    $$(".x", m).forEach((b) => b.onclick = () => { teardown(); closeModal(); });
+
+    async function refreshUsb() {
+      const st = $("#usbStatus", m);
+      const row = $("#usbUrlRow", m);
+      const code = $("#usbUrlCode", m);
+      if (!st) return;
+      try {
+        const u = await api("/api/usb/status");
+        if (!u.available) {
+          st.innerHTML = `<div class="note" style="color:var(--warn)">未安装 adb：点「安装 adb」下载 Google 官方 platform-tools（约 8MB）。</div>`;
+          row.style.display = "none";
+          return;
+        }
+        const devs = u.devices || [];
+        const head = u.bridged ? `<span style="color:var(--ok)">已桥接</span>` : `<span style="color:var(--warn)">待桥接</span>`;
+        const devText = devs.length
+          ? devs.map((d) => esc(d.label || d.state)).join("；")
+          : "无设备：请插好数据线，并在手机弹出的「允许 USB 调试」中点允许";
+        st.innerHTML = `<div class="note">adb 可用 · ${head}</div><div class="note" style="opacity:.75;margin-top:2px">${devText}</div>`;
+        if (u.bridged && u.bridge_url) {
+          row.style.display = "";
+          code.textContent = u.bridge_url;
+        } else { row.style.display = "none"; }
+      } catch (e) {
+        st.innerHTML = `<div class="note" style="color:var(--danger)">${esc(e.message)}</div>`;
+      }
+    }
+
     try {
       const r = await api("/api/lan");
       const img = $("#connQr", m); if (img) { img.src = `/api/qr?text=${encodeURIComponent(r.qr)}`; img.style.visibility = ""; }
@@ -91,5 +133,13 @@
         <div class="note">电脑端所有功能都在本窗口完成，不会自动弹出浏览器。手机端页面是触控优化的大按钮遥控。</div>`;
       $$("[data-copy]", m).forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast("已复制", b.dataset.copy, "ok"); });
     } catch (e) { const box = $("#connUrls", m); if (box) box.innerHTML = `<div class="note" style="color:var(--danger)">${esc(e.message)}</div>`; }
+
+    $("#usbBridge", m).onclick = async () => { const r = await api("/api/usb/reverse", "POST", {}); toast(r.message, "", r.ok ? "ok" : "err"); refreshUsb(); };
+    $("#usbInstall", m).onclick = async () => { toast("正在下载 adb…", "", ""); const r = await api("/api/usb/install", "POST", {}); toast(r.message, "", r.ok ? "ok" : "err"); refreshUsb(); };
+    $("#usbRepair", m).onclick = async () => { const r = await api("/api/usb/repair", "POST", {}); toast(r.message, "", r.ok ? "ok" : "err"); refreshUsb(); };
+    $("#usbUrlCopy", m).onclick = () => { const u = code.textContent; if (u) { navigator.clipboard.writeText(u); toast("已复制", u, "ok"); } };
+
+    refreshUsb();
+    usbTimer = setInterval(refreshUsb, 3000);
   }
 

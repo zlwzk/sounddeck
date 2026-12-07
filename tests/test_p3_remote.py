@@ -54,6 +54,16 @@ def test_usb_graceful_degradation():
     assert isinstance(msg, str) and msg
 
 
+def test_usb_status_and_ensure_graceful():
+    st = usb.status(17931, "tok")
+    assert {"available", "adb", "devices", "bridged", "bridge_url"} <= set(st)
+    assert ":17931/remote?token=tok" in st["bridge_url"]
+    ok, msg, bridged = usb.ensure_reverse(17931)
+    assert ok is False
+    assert isinstance(msg, str) and msg
+    assert isinstance(bridged, list) and bridged == []
+
+
 def test_parse_release_assets():
     assets = [
         {"name": "SoundDeck-Setup-1.3.4.exe", "browser_download_url": "https://x/Setup.exe"},

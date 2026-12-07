@@ -122,6 +122,19 @@ class App:
         # 任务流定时触发：每 15 秒检查一次「每日 HH:MM」与「每 N 分钟」
         self._sched_last: dict[str, float] = {}
         threading.Thread(target=self._schedule_loop, daemon=True, name="sd-schedule").start()
+        # USB 直连守护：插线授权后自动建立/修复 adb reverse，重插即自愈
+        threading.Thread(target=self._usb_watchdog, daemon=True, name="sd-usb-watchdog").start()
+
+    def _usb_watchdog(self) -> None:
+        """后台自动桥接：检测到已授权设备即建立 reverse；规则丢失 / 重插后自动重建。"""
+        while True:
+            time.sleep(3)
+            try:
+                if not usb.adb_path():
+                    continue
+                usb.ensure_reverse(self.port)
+            except Exception:  # noqa: BLE001 守护线程不得崩溃
+                pass
 
     def _schedule_loop(self) -> None:
         import datetime as _dt
@@ -1538,7 +1551,7 @@ class App:
         async def lan_info():
             token = self.token
             channels = lan.urls_by_channel(self.port, token)
-            usb_devices = usb.devices_status()
+            usb_info = usb.status(self.port, token)
             addresses = [(c["channel"], c["url"].split("://", 1)[-1].split("/")[0]) for c in channels]
             return {
                 "channels": channels,
@@ -1546,21 +1559,21 @@ class App:
                 "urls": [c["url"] for c in channels],
                 "token": token,
                 "port": self.port,
-                "usb": {"available": bool(usb.adb_path()), "devices": usb_devices},
+                "usb": usb_info,
+                "usb_bridge_url": usb_info["bridge_url"],
                 "qr": channels[0]["url"] if channels else "",
             }
 
         @api.get("/api/usb/status")
         async def usb_status():
-            return {
-                "available": bool(usb.adb_path()),
-                "adb": usb.adb_path(),
-                "devices": usb.devices_status(),
-            }
+            return usb.status(self.port, self.token)
 
         @api.post("/api/usb/reverse")
         async def usb_reverse():
-            ok, msg = await asyncio.to_thread(usb.reverse_with_retry, self.port)
+            ok, msg, _ = await asyncio.to_thread(usb.ensure_reverse, self.port)
+            if not ok:
+                # 枚举有延迟 / offline 时再重试一轮
+                ok, msg, _ = await asyncio.to_thread(usb.reverse_with_retry, self.port, 2, 1.0)
             return {"ok": ok, "message": msg}
 
         @api.post("/api/usb/install")
@@ -1890,4 +1903,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.6.6"
+__version__ = "1.6.7"

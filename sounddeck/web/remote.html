@@ -200,6 +200,9 @@
     <div class="panel">
       <h3>连接中心</h3>
       <div id="connList"></div>
+      <div class="addr" id="usbBridgeRow" style="display:none">
+        <span class="ch">USB 桥接</span><a id="usbBridgeLink" href="#"></a><button class="mini" id="usbBridgeCopy">复制</button>
+      </div>
       <div class="minirow" style="margin-top:8px">
         <button class="btn sm" id="usbBridge">🔌 USB 桥接</button>
         <button class="btn sm" id="usbInstall">⬇ 安装 adb</button>
@@ -492,13 +495,25 @@ async function renderConn() {
   const chs = info.channels || [];
   $("#connList").innerHTML = chs.length ? chs.map(c => `<div class="addr"><span class="ch">${esc(c.channel)}</span><a href="${esc(c.url)}">${esc(c.url.replace(/^https?:\/\//, ""))}</a></div>`).join("") : `<div class="hint">${lang === "en" ? "No reachable address detected" : "未检测到可达地址"}</div>`;
   const usb = info.usb || {};
-  $("#usbHint").textContent = usb.available
-    ? `${lang === "en" ? "adb found" : "adb 可用"} · ${(usb.devices || []).map(d => d[1]).join(", ") || (lang === "en" ? "no device" : "无设备")}`
-    : (lang === "en" ? "adb not installed" : "未安装 adb（可点下方安装）");
+  const devs = usb.devices || [];
+  const row = $("#usbBridgeRow");
+  if (row) {
+    if (usb.bridged && usb.bridge_url) {
+      row.style.display = "";
+      const link = $("#usbBridgeLink");
+      if (link) { link.href = usb.bridge_url; link.textContent = usb.bridge_url.replace(/^https?:\/\//, ""); }
+    } else { row.style.display = "none"; }
+  }
+  const devText = devs.map(d => d.label || d.state).join("；") || (lang === "en" ? "no device" : "无设备");
+  $("#usbHint").textContent = !usb.available
+    ? (lang === "en" ? "adb not installed" : "未安装 adb（可点下方安装）")
+    : `${lang === "en" ? "adb ready" : "adb 可用"}${usb.bridged ? ` · ${lang === "en" ? "bridged" : "已桥接"}` : ""} · ${devText}`;
 }
-$("#usbBridge").onclick = async () => { const r = await api("/api/usb/reverse", "POST", {}); toast(r.message); };
+$("#usbBridge").onclick = async () => { const r = await api("/api/usb/reverse", "POST", {}); toast(r.message); renderConn(); };
 $("#usbInstall").onclick = async () => { toast(lang === "en" ? "Downloading adb…" : "正在下载 adb…"); const r = await api("/api/usb/install", "POST", {}); toast(r.message); renderConn(); };
-$("#usbRepair").onclick = async () => { const r = await api("/api/usb/repair", "POST", {}); toast(r.message); };
+$("#usbRepair").onclick = async () => { const r = await api("/api/usb/repair", "POST", {}); toast(r.message); renderConn(); };
+const usbBridgeCopy = $("#usbBridgeCopy");
+if (usbBridgeCopy) usbBridgeCopy.onclick = () => { const u = $("#usbBridgeLink")?.href || ""; if (u) { navigator.clipboard.writeText(u); toast("已复制", u, "ok"); } };
 
 async function renderCache() {
   try {
