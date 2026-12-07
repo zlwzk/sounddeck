@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="14dp"
+        android:background="@color/bg2">
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="🎧 SoundDeck 遥控"
+            android:textStyle="bold"
+            android:textColor="@color/fg" />
+        <Button
+            android:id="@+id/btnDisconnect"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:text="断开"
+            android:background="@drawable/btn_ghost"
+            android:textColor="@color/fg"
+            android:paddingHorizontal="12dp" />
+    </LinearLayout>
+
+    <WebView
+        android:id="@+id/web"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:id="@+id/errPanel"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:padding="24dp"
+        android:visibility="gone">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="📡 无法连接电脑"
+            android:textSize="18sp"
+            android:textColor="@color/fg"
+            android:layout_marginBottom="8dp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="请确认电脑端已启动、地址与口令正确，手机与电脑在同一网络（或走 USB 直连）。"
+            android:textSize="13sp"
+            android:textColor="@color/fg2"
+            android:gravity="center"
+            android:layout_marginBottom="20dp" />
+        <Button
+            android:id="@+id/btnRetry"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:text="重试"
+            android:background="@drawable/btn_primary"
+            android:textColor="#ffffff"
+            android:paddingHorizontal="24dp" />
+    </LinearLayout>
+
+</LinearLayout>

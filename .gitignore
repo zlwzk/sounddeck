@@ -11,3 +11,12 @@ Thumbs.db
 models/
 build_*.log
 iscc_*.log
+
+# Android 壳工程
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+android/.idea/
+*.apk
+*.aab

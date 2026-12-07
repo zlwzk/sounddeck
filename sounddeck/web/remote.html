@@ -124,6 +124,19 @@
   .minirow .btn.sm { flex:1; min-width:96px; }
   .kv { font-size:12px; color:var(--fg2); padding:4px 0; }
   .seg { display:flex; gap:6px; flex-wrap:wrap; }
+  /* 分类侧边抽屉 */
+  .drawer-mask { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:8; display:none; }
+  .drawer-mask.show { display:block; }
+  .drawer { position:fixed; top:0; left:0; bottom:0; width:78%; max-width:300px; background:var(--bg2); z-index:9; transform:translateX(-100%); transition:transform .22s; display:flex; flex-direction:column; padding-top:var(--sat); box-shadow:2px 0 16px rgba(0,0,0,.3); }
+  .drawer.show { transform:none; }
+  .drawer .dh { display:flex; align-items:center; justify-content:space-between; padding:14px 14px 10px; font-weight:700; }
+  .drawer .dh button { background:none; border:0; color:var(--fg2); font-size:20px; padding:4px 8px; }
+  .drawer .dlist { flex:1; overflow-y:auto; padding:4px 8px calc(14px + var(--sab)); -webkit-overflow-scrolling:touch; }
+  .dcat { display:flex; align-items:center; gap:8px; padding:11px 10px; border-radius:12px; color:var(--fg); font-size:14px; }
+  .dcat.on { background:var(--accent); color:#fff; }
+  .dcat .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dcat .cnt { font-size:11px; color:var(--fg2); flex:none; }
+  .dcat.on .cnt { color:#fff; }
 </style>
 </head>
 <body>
@@ -156,7 +169,10 @@
     <div class="hint" id="hbHint"></div>
   </div>
   <div class="page" id="pg-lib">
-    <div class="chips" id="tabs"></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+      <button class="btn sm" id="catDrawerOpen" style="flex:none;height:36px;padding:0 12px">☰ 分类</button>
+      <div class="chips" id="tabs" style="flex:1;min-width:0;margin:0"></div>
+    </div>
     <div class="minirow" style="margin-bottom:10px">
       <button class="btn sm" id="catAdd" style="flex:1">＋ 新建分类</button>
       <button class="btn sm" id="catEdit" style="flex:1">✏ 管理当前分类</button>
@@ -257,6 +273,12 @@
 <div class="sheet" id="sheet"><div class="ttl" id="sheetT"></div><div id="sheetBody"></div></div>
 <div class="offline" id="offline" style="display:none"><div>📡</div><span data-i18n="offline">与电脑断开连接，正在重试…</span></div>
 
+<div class="drawer-mask" id="catMask"></div>
+<aside class="drawer" id="catDrawer">
+  <div class="dh"><span id="catDrawerTitle">分类 / 文件夹</span><button id="catDrawerClose" aria-label="关闭">✕</button></div>
+  <div class="dlist" id="catDrawerList"></div>
+</aside>
+
 <script>
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -318,10 +340,13 @@ function tileHtml(s, big) {
   const catTag = (cat && cat !== s.categoryId && cc) ? `<span class="cat">${esc(cc.name)}</span>` : "";
   return `<div class="tile ${isPlaying(s.id)?"playing":""}" data-s="${s.id}">${s.favorite?'<span class="fav">★</span>':""}${esc(s.title)}<small>${fmt(s.durationMs)}${s.hotkey?`<span class="hk">${esc(hk(s.hotkey))}</span>`:""}${catTag}</small></div>`;
 }
-function renderLib() {
+function flatCats() {
   const flat = []; const walk = (l, d) => l.forEach(c => { flat.push({...c, d}); walk(c.children||[], d+1); }); walk(lib.categories, 0);
   const favN = lib.sounds.filter(s => s.favorite).length;
-  const cats = [{id:"__fav", name:"★ 收藏", count:favN, d:0}, {id:"__all", name:lang==="en"?"All":"全部", count:lib.sounds.length, d:0}, ...flat];
+  return [{id:"__fav", name:"★ 收藏", count:favN, d:0}, {id:"__all", name:lang==="en"?"All":"全部", count:lib.sounds.length, d:0}, ...flat];
+}
+function renderLib() {
+  const cats = flatCats();
   if (!cat || !cats.find(c => c.id === cat)) cat = lib.selectedCategory || "__all";
   $("#tabs").innerHTML = cats.map(c => `<div class="chip ${c.id===cat?"on":""}" data-c="${c.id}" title="${esc(catPath(c.id))}" style="${c.d?"opacity:.8;margin-left:"+(c.d*12)+"px":""}">${esc(c.name)} <small>${c.count}</small></div>`).join("");
   let list;
@@ -400,6 +425,27 @@ $("#grid").onclick = e => { if (longFired) return; const t = e.target.closest("[
 $("#sList").onclick = e => { const a = e.target.closest("[data-act]"); if (a) { openSheet(a.dataset.s); return; } if (longFired) return; const t = e.target.closest("[data-s]"); if (t) play({id:t.dataset.s}); };
 $("#hbPages").onclick = e => { const t = e.target.closest("[data-pg]"); if (t) { hbPage = +t.dataset.pg; renderHotbar(); } };
 $("#tabs").onclick = e => { const t = e.target.closest("[data-c]"); if (!t) return; cat = t.dataset.c; api("/api/select", "POST", {categoryId: cat === "__fav" || cat === "__all" ? null : cat}).catch(() => {}); renderLib(); };
+
+/* 分类侧边抽屉 */
+function renderCatDrawer() {
+  const cats = flatCats();
+  $("#catDrawerTitle").textContent = lang === "en" ? "Categories / Folders" : "分类 / 文件夹";
+  $("#catDrawerList").innerHTML = cats.map(c => `
+    <div class="dcat ${c.id===cat?"on":""}" data-c="${c.id}" style="padding-left:${10 + c.d*16}px">
+      <span class="nm">${esc(c.name)}</span><span class="cnt">${c.count}</span>
+    </div>`).join("");
+}
+const openDrawer = () => { renderCatDrawer(); $("#catDrawer").classList.add("show"); $("#catMask").classList.add("show"); };
+const closeDrawer = () => { $("#catDrawer").classList.remove("show"); $("#catMask").classList.remove("show"); };
+$("#catDrawerOpen").onclick = openDrawer;
+$("#catDrawerClose").onclick = closeDrawer;
+$("#catMask").onclick = closeDrawer;
+$("#catDrawerList").onclick = e => {
+  const t = e.target.closest("[data-c]"); if (!t) return;
+  cat = t.dataset.c;
+  api("/api/select", "POST", {categoryId: cat === "__fav" || cat === "__all" ? null : cat}).catch(() => {});
+  renderLib(); renderCatDrawer(); closeDrawer();
+};
 let qT = null;
 $("#q").oninput = e => { clearTimeout(qT); qT = setTimeout(() => { query = e.target.value; renderSearch(); }, 120); };
 $("#qSort").onclick = () => { const o = ["default","recent","plays","duration","added"]; qSort = o[(o.indexOf(qSort)+1)%o.length]; $("#qSort").textContent = {default:lang==="en"?"Default":"默认", recent:lang==="en"?"Recent":"最近", plays:lang==="en"?"Plays":"次数", duration:lang==="en"?"Length":"时长", added:lang==="en"?"Added":"添加"}[qSort]; renderSearch(); };
