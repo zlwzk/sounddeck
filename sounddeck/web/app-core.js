@@ -23,6 +23,7 @@
   const S = {
     lib: null, state: null, ws: null, selected: new Set(), currentCat: null, search: "", page: 0, hotbarCollapsed: false, editing: null, timer: null,
     sort: "", sortDir: 1, tags: new Set(), lang: "zh", preview: null, waveCache: new Map(), drawer: false, devCache: null,
+    collapsedCats: new Set(),
   };
 
   // 设备列表缓存：设置/向导弹窗先用缓存即时打开，再后台刷新，避免等待设备枚举造成弹窗延迟

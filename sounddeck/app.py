@@ -398,7 +398,8 @@ class Overlay:
         if saved_size and saved_size != [360, 236]:
             self._size = saved_size
         else:
-            self._size = [320, 186]
+            self._size = [296, 168]
+        self._topmost = bool(ui.get("overlay_topmost", True))
 
     def create(self) -> None:
         import webview
@@ -428,6 +429,10 @@ class Overlay:
         try:
             self._no_activate()
             self.win.dom.get_element("body").on("drop", self._on_drop)
+        except Exception:
+            pass
+        try:
+            self.apply_topmost()
         except Exception:
             pass
         if self.mode() == "always":
@@ -507,6 +512,32 @@ class Overlay:
                 ui["overlay_size"] = [int(w), int(h)]
         except Exception:
             pass
+
+    def set_topmost(self, on: bool) -> None:
+        """切换悬浮窗是否始终置顶（HWND_TOPMOST / NOTOPMOST），并持久化到设置。"""
+        self._topmost = bool(on)
+        ui = self.app.lib.settings.setdefault("ui", {})
+        ui["overlay_topmost"] = self._topmost
+        if self.win is None:
+            return
+        try:
+            import ctypes
+
+            hwnd = int(self.win.native.Handle)
+            HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
+            SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE = 0x0002, 0x0001, 0x0010
+            ctypes.windll.user32.SetWindowPos(
+                hwnd,
+                HWND_TOPMOST if self._topmost else HWND_NOTOPMOST,
+                0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        except Exception:
+            pass
+
+    def apply_topmost(self) -> None:
+        """启动/重载后按持久化状态应用一次置顶。"""
+        self.set_topmost(self._topmost)
 
     def toggle(self) -> None:
         self.hide() if self.visible else self.show()

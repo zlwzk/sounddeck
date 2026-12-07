@@ -141,7 +141,7 @@
           <div class="field"><label></label><div class="v"><button class="btn" id="s_cachecheck">${S.lang === "en" ? "Self-check" : "自检"}</button><button class="btn" id="s_cacheclean">${S.lang === "en" ? "Clean cache" : "清理缓存"}</button></div></div>
           <div class="section">${S.lang === "en" ? "Logs" : "日志"}</div>
           <div class="field"><label></label><div class="v"><button class="btn" id="s_logview">${S.lang === "en" ? "View log" : "查看日志"}</button><button class="btn" id="s_logs">${S.lang === "en" ? "Open log folder" : "打开日志文件夹"}</button><span class="hint">${S.lang === "en" ? "app.log records API calls, file dialogs, scan/delete and UI errors" : "app.log 记录接口调用、文件对话框、扫描 / 删除与界面报错，反馈问题时请附上"}</span></div></div>`,
-        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.6.4</div></div></div><div class="note">Soundpad 全功能复刻 + 升级：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、Soundpad Remote Control 兼容接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound / UwUpad 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.6.5</div></div></div><div class="note">面向语音聊天与游戏的本地声音板：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、兼容 Soundpad 遥控协议的接入接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound / UwUpad 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       if (t === "hotkeys") loadConflicts();

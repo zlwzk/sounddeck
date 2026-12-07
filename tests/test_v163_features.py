@@ -96,3 +96,51 @@ def test_overlay_spectrum_and_hotkey_badge():
     assert "s.spectrum" in overlay
     assert 'id="hk"' in overlay
     assert "HK[sid]" in overlay
+
+
+# ---------- v1.6.5：分类树折叠 + 去除复刻定位 ----------
+def test_category_tree_collapse_present():
+    libjs = (ROOT / "sounddeck" / "web" / "app-library.js").read_text(encoding="utf-8")
+    mainjs = (ROOT / "sounddeck" / "web" / "app-main.js").read_text(encoding="utf-8")
+    corejs = (ROOT / "sounddeck" / "web" / "app-core.js").read_text(encoding="utf-8")
+    assert "collapsedCats" in libjs and "collapsedCats" in corejs
+    assert "data-toggle-cat" in libjs
+    assert "data-toggle-cat" in mainjs
+
+
+def test_no_replica_positioning_copy():
+    for f in ["README.md", "sounddeck/__init__.py", "sounddeck/web/app-settings.js"]:
+        text = (ROOT / f).read_text(encoding="utf-8")
+        assert "全功能复刻" not in text
+        assert "复刻 + 升级" not in text
+
+
+# ---------- v1.6.5：暂停 remove/add + 输出软限幅 ----------
+def test_pause_uses_remove_readd():
+    engine = (ROOT / "sounddeck" / "engine.py").read_text(encoding="utf-8")
+    # decode mixer 源上 PAUSE 位不被接受，暂停改为移除源通道、恢复再挂回
+    assert "BASS_Mixer_ChannelRemove(self.dec)" in engine
+    assert "BASS_Mixer_StreamAddChannel(self.mixer, self.dec" in engine
+
+
+def test_output_soft_limiter_present():
+    bass = (ROOT / "sounddeck" / "bass.py").read_text(encoding="utf-8")
+    assert "tanh" in bass  # 接近饱和时软压缩，避免硬削波爆音
+
+
+def test_overlay_topmost_route_and_method():
+    server = (ROOT / "sounddeck" / "server.py").read_text(encoding="utf-8")
+    app = (ROOT / "sounddeck" / "app.py").read_text(encoding="utf-8")
+    assert "/api/overlay/topmost" in server
+    assert "def set_topmost" in app
+    assert "SetWindowPos" in app
+
+
+def test_overlay_new_widgets_present():
+    overlay = (ROOT / "sounddeck" / "web" / "overlay.html").read_text(encoding="utf-8")
+    # 标题跑马灯、目录链路、队列列表、置顶/上下首/随机/麦静按钮
+    assert "fitTitle" in overlay and "marquee" in overlay
+    assert 'id="dir"' in overlay
+    assert 'id="qlist"' in overlay and "renderQueue" in overlay
+    assert 'id="bPin"' in overlay and 'id="bPrev"' in overlay
+    assert 'id="bNext"' in overlay and 'id="bRandom"' in overlay and 'id="bMic"' in overlay

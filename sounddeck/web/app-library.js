@@ -160,8 +160,13 @@
     const hk = c.hotkey ? `<span class="hk">${esc(hkLabel(c.hotkey))}</span>` : "";
     const path = catPathName(c.id);
     const draggable = depth === 0 ? `draggable="true" data-catdrag="1"` : "";
-    let h = `<div class="side-item ${depth ? "child" : ""}" ${draggable} data-cat="${c.id}" title="${esc(path)}" style="padding-left:${10 + depth * 16}px"><span class="dot" style="--c:${esc(c.color || "#4f8cff")}"></span><span class="tree-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span>${hk}<span class="cnt">${c.count}</span></div>`;
-    if (c.children?.length) h += c.children.map((s) => renderCat(s, depth + 1)).join("");
+    const hasKids = !!(c.children && c.children.length);
+    const collapsed = S.collapsedCats.has(c.id);
+    const tw = hasKids
+      ? `<span class="tw" data-toggle-cat="${c.id}" title="${S.lang === "en" ? (collapsed ? "Expand" : "Collapse") : (collapsed ? "展开" : "收起")}">${collapsed ? "▸" : "▾"}</span>`
+      : `<span class="tw"></span>`;
+    let h = `<div class="side-item ${depth ? "child" : ""} ${collapsed ? "collapsed" : ""}" ${draggable} data-cat="${c.id}" title="${esc(path)}" style="padding-left:${10 + depth * 16}px">${tw}<span class="dot" style="--c:${esc(c.color || "#4f8cff")}"></span><span class="tree-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</span>${hk}<span class="cnt">${c.count}</span></div>`;
+    if (hasKids && !collapsed) h += c.children.map((s) => renderCat(s, depth + 1)).join("");
     return h;
   }
 

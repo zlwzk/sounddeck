@@ -760,6 +760,13 @@ class App:
                 await asyncio.to_thread(self.overlay.resize, body.get("width"), body.get("height"))
             return {"ok": True}
 
+        @api.post("/api/overlay/topmost")
+        async def overlay_topmost(request: Request):
+            body = await request.json() if await request.body() else {}
+            if self.overlay:
+                await asyncio.to_thread(self.overlay.set_topmost, bool(body.get("on")))
+            return {"topmost": bool(self.overlay and self.overlay._topmost)}
+
         @api.post("/api/editor/slice")
         async def editor_slice(request: Request):
             body = await request.json()
@@ -1883,4 +1890,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.6.4"
+__version__ = "1.6.5"

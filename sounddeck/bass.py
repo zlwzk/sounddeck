@@ -705,16 +705,27 @@ class WasapiOutput:
         if n < length:
             addr = buffer if isinstance(buffer, int) else (buffer.value or 0)
             ctypes.memset(addr + max(n, 0), 0, length - max(n, 0))
-        if self.measure:
-            # 电平直接从送给设备的数据计算（不额外消费 mixer）
-            try:
-                import numpy as np
+        try:
+            import numpy as np
 
-                arr = np.frombuffer(ctypes.string_at(buffer, max(n, 0)), dtype=np.float32)
+            addr = buffer if isinstance(buffer, int) else (buffer.value or 0)
+            arr = None
+            if n > 0:
+                arr = np.frombuffer(
+                    (ctypes.c_float * int(n // 4)).from_address(addr), dtype=np.float32
+                )
                 pk = float(np.abs(arr).max()) if arr.size else 0.0
-                self.peak = pk if pk > self.peak * 0.85 else self.peak * 0.85
-            except Exception:
-                pass
+                # 软限幅：归一化增益后个别素材峰值会超过 0 dBFS，硬削波会产生爆音/噼啪。
+                # 仅在接近饱和时用 tanh 平滑压缩，正常电平几乎不受影响。
+                if pk > 0.95 and arr.size:
+                    np.tanh(arr / 0.92, out=arr)
+                    arr *= 0.92
+                if self.measure:
+                    self.peak = pk if pk > self.peak * 0.85 else self.peak * 0.85
+            elif self.measure:
+                pk = 0.0
+        except Exception:
+            pass
         return length
 
 

@@ -436,7 +436,8 @@ class Engine:
                 g = gain_for(lufs, self._norm_target()) * vol_factor
                 with self.lock:
                     if self.dec == dec and self.status in ("playing", "paused"):
-                        self.bass.set_volume(dec, g)
+                        # 平滑过渡到分析后的增益，避免播放中途音量硬跳产生咔哒声。
+                        self.bass.slide_volume(dec, g, 180)
                         self._dec_gain = g
             except Exception:
                 pass
@@ -649,7 +650,10 @@ class Engine:
     def pause(self) -> None:
         with self.lock:
             if self.dec and not self.paused:
-                self.bass.mix.BASS_Mixer_ChannelFlags(self.dec, BASS_MIXER_CHAN_PAUSE, -1)
+                # BASSMIX 对 DECODE 流 mixer 的源通道，ChannelFlags 的 PAUSE 位不被接受（置不上、
+                # 声音不停）。官方推荐做法：从 mixer 移除源通道实现暂停，decoder 与播放位置保留，
+                # 恢复时再挂回即可从原位继续。
+                self.bass.mix.BASS_Mixer_ChannelRemove(self.dec)
                 self.paused = True
                 self.status = "paused"
         if self.autokeys:
@@ -659,7 +663,7 @@ class Engine:
     def resume(self, mode: Optional[str] = None) -> None:
         with self.lock:
             if self.dec and self.paused:
-                self.bass.mix.BASS_Mixer_ChannelFlags(self.dec, 0, BASS_MIXER_CHAN_PAUSE)
+                self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, self.dec, BASS_MIXER_NORAMPIN)
                 self.paused = False
                 self.status = "playing"
                 if mode:

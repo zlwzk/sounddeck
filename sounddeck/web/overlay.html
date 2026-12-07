@@ -21,56 +21,77 @@
   .card{
     position:absolute;inset:0;
     background:var(--bg);
-    border:1px solid var(--line); border-radius:18px; padding:11px 13px;
-    display:flex;flex-direction:column;gap:7px;
+    border:1px solid var(--line); border-radius:16px; padding:9px 11px;
+    display:flex;flex-direction:column;gap:6px;
     box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.10);
   }
-  /* 顶部玻璃高光 */
   .card::before{
     content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
     background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,0) 40%);
   }
-  .top{display:flex;align-items:center;gap:11px;cursor:grab;position:relative}
+  .top{display:flex;align-items:center;gap:9px;cursor:grab;position:relative}
   .disc{
-    width:34px;height:34px;border-radius:50%;flex:none;position:relative;display:grid;place-items:center;
+    width:30px;height:30px;border-radius:50%;flex:none;position:relative;display:grid;place-items:center;
     background:radial-gradient(circle at 34% 30%,#8db9ff,#2f6fed 58%,#14347e);
     box-shadow:0 4px 12px rgba(47,111,237,.35), inset 0 1px 1px rgba(255,255,255,.28);
   }
-  .disc::before{content:"";position:absolute;inset:6px;border-radius:50%;border:1px dashed rgba(255,255,255,.30)}
-  .disc::after{content:"";width:9px;height:9px;border-radius:50%;background:#0b1226;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+  .disc::before{content:"";position:absolute;inset:5px;border-radius:50%;border:1px dashed rgba(255,255,255,.30)}
+  .disc::after{content:"";width:8px;height:8px;border-radius:50%;background:#0b1226;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
   .disc.playing{animation:spin 3s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
-  .meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
-  .title{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px;letter-spacing:.1px}
-  .title .fav{color:#f5a524;font-size:12px}
-  .sub{color:var(--muted);font-size:11px;display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden}
-  .sub .cat{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .btns{display:flex;gap:5px;position:relative}
+  .meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+  .title{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;position:relative;display:flex;align-items:center;gap:5px;letter-spacing:.1px}
+  .title-track{display:inline-block;white-space:nowrap;will-change:transform}
+  .title-track.marquee{animation:mq var(--mq,6s) linear infinite alternate}
+  @keyframes mq{from{transform:translateX(0)}to{transform:translateX(var(--mx,0))}}
+  .title .fav{color:#f5a524;font-size:11px;flex:none}
+  .sub{color:var(--muted);font-size:10.5px;display:flex;gap:7px;align-items:center;white-space:nowrap;overflow:hidden}
+  .sub .dir{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:3px}
+  .sub .dir::before{content:"📁";font-size:9px;flex:none}
+  .sub .sp{flex:1}
+  .btns{display:flex;gap:4px;position:relative;flex:none}
   .btns button{
-    width:28px;height:28px;border:1px solid var(--line);border-radius:999px;background:var(--bg-2);
-    color:var(--fg);cursor:pointer;font-size:12px;display:grid;place-items:center;
+    width:26px;height:26px;border:1px solid var(--line);border-radius:999px;background:var(--bg-2);
+    color:var(--fg);cursor:pointer;font-size:11px;display:grid;place-items:center;
     transition:background .12s,transform .08s,border-color .12s;
   }
   .btns button:hover{background:var(--hover);border-color:var(--acc);transform:translateY(-1px)}
   .btns button:active{transform:scale(.92)}
   .btns #bPause{background:linear-gradient(135deg,var(--acc),var(--acc2));border-color:transparent;color:#fff;box-shadow:0 3px 10px rgba(79,140,255,.35)}
   .btns #bPause:hover{filter:brightness(1.08);border-color:transparent}
-  .bar{height:6px;border-radius:3px;background:var(--track);overflow:hidden}
+  .bar{height:5px;border-radius:3px;background:var(--track);overflow:hidden}
   .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:3px;transition:width .1s linear;box-shadow:0 0 8px rgba(79,140,255,.35)}
-  .lvl{display:flex;align-items:flex-end;gap:1.5px;height:16px}
+  .lvl{display:flex;align-items:flex-end;gap:1.5px;height:13px}
   .lvl i{width:2.5px;height:2px;background:var(--track);border-radius:1.5px;transition:height .05s,background .05s}
   .lvl i.on{background:linear-gradient(180deg,var(--acc2),var(--acc))}
-  /* 当前声音热键徽标 */
   .hk{display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;border:1px solid var(--line);
     background:var(--bg-2);color:var(--muted);font-size:9.5px;font-weight:600;letter-spacing:.2px;white-space:nowrap}
   .sub .hk{color:var(--acc)}
   .idle .title{color:var(--muted)}
-  .mode{padding:3px 9px;border-radius:999px;background:rgba(79,140,255,.16);border:1px solid rgba(79,140,255,.25);color:var(--acc);font-size:10px;font-weight:500;white-space:nowrap}
+  .mode{padding:2px 8px;border-radius:999px;background:rgba(79,140,255,.16);border:1px solid rgba(79,140,255,.25);color:var(--acc);font-size:10px;font-weight:500;white-space:nowrap}
+  /* 工具条：预设操作小按钮 */
+  .tools{display:flex;align-items:center;gap:3px}
+  .tools button{
+    width:22px;height:22px;border:1px solid var(--line);border-radius:8px;background:var(--bg-2);
+    color:var(--muted);cursor:pointer;font-size:11px;display:grid;place-items:center;
+    transition:background .12s,color .12s,border-color .12s,transform .08s;
+  }
+  .tools button:hover{background:var(--hover);color:var(--fg);border-color:var(--acc)}
+  .tools button:active{transform:scale(.92)}
+  .tools button.on{color:var(--acc);border-color:rgba(79,140,255,.5);background:rgba(79,140,255,.14)}
+  .tools .sp{flex:1}
+  /* 队列 */
+  .qlist{display:none;flex-direction:column;gap:3px;max-height:56px;overflow:hidden}
+  .qlist.on{display:flex}
+  .qitem{display:flex;align-items:center;gap:7px;padding:3px 7px;border:1px solid var(--line);border-radius:9px;background:var(--bg-2);cursor:pointer;overflow:hidden}
+  .qitem:hover{background:var(--hover)}
+  .qitem .q-t{flex:1;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .qitem .q-d{color:var(--muted);font-size:9.5px;flex:none}
   .hb{display:none;gap:6px;margin-top:1px}
   .hb.on{display:flex;flex-direction:column;gap:6px}
   .hb-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
   .hb-grid button{
-    height:42px;border:1px solid var(--line);border-left:3px solid var(--c,#4f8cff);border-radius:12px;
+    height:38px;border:1px solid var(--line);border-left:3px solid var(--c,#4f8cff);border-radius:12px;
     background:var(--bg-2);color:var(--fg);cursor:pointer;
     display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
     padding:3px 8px 3px 10px;overflow:hidden;
@@ -94,8 +115,8 @@
   <div class="top pywebview-drag-region">
     <div class="disc" id="disc"></div>
     <div class="meta">
-      <div class="title" id="title"><span id="titleText">未在播放</span></div>
-      <div class="sub"><span id="time">0:00 / 0:00</span><span class="mode" id="mode">扬声器</span><span class="hk" id="hk"></span><span class="cat" id="cat"></span></div>
+      <div class="title"><span id="titleTrack" class="title-track"><span id="titleText">未在播放</span></span></div>
+      <div class="sub"><span class="dir" id="dir"></span><span class="sp"></span><span id="time">0:00 / 0:00</span><span class="hk" id="hk"></span></div>
     </div>
     <div class="btns">
       <button id="bPause" title="暂停 / 继续">⏯</button>
@@ -105,6 +126,16 @@
   </div>
   <div class="lvl" id="lvl"></div>
   <div class="bar"><i id="prog"></i></div>
+  <div class="tools">
+    <button id="bPrev" title="上一首">‹</button>
+    <button id="bNext" title="下一首">›</button>
+    <button id="bRandom" title="随机播放">🎲</button>
+    <button id="bMic" title="麦克风静音">🎙</button>
+    <button id="bPin" title="始终置顶">📌</button>
+    <span class="sp"></span>
+    <span class="mode" id="mode"></span>
+  </div>
+  <div class="qlist" id="qlist"></div>
   <div class="wf" id="wf"><span id="wfText">任务流</span><div class="bar"><i id="wfProg"></i></div></div>
   <div class="hb" id="hb"></div>
 </div>
@@ -113,7 +144,7 @@ const q=s=>document.getElementById(s);
 const fmt=ms=>{ms=Math.max(0,ms||0);const s=Math.floor(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hkLabel=h=>{if(!h)return"";const M=m=>(m==="win"?"Win":m[0].toUpperCase()+m.slice(1));const p=(h.mods||[]).map(M);if(h.kind==="mouse")p.push("Mouse"+({"3":"Mid","4":"4","5":"5"}[h.key]||h.key));else if(h.kind==="numpad")p.push("Num"+h.code);else p.push(String(h.key||"").toUpperCase());return p.join(" + ")};
-let ws,state=null,hideTimer=null,LIB=null,hbPage=0,HK={};
+let ws,state=null,hideTimer=null,LIB=null,hbPage=0,HK={},topmost=true;
 const BARS=28;
 let levelHist=[];
 function bars(){const n=BARS;if(q('lvl').children.length!==n){q('lvl').innerHTML=Array.from({length:n},()=>'<i></i>').join('')}}
@@ -128,6 +159,31 @@ function fitOverlay(){
   if(_fitTimer) clearTimeout(_fitTimer);
   _fitTimer=setTimeout(()=>fetch('/api/overlay/resize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({width:w,height:h})}).catch(()=>{}),60);
 }
+// 标题过长时横向跑马灯，否则静态省略
+function fitTitle(){
+  const track=q('titleTrack'), box=q('title');
+  if(!track||!box) return;
+  track.classList.remove('marquee');
+  track.style.setProperty('--mx','0px');
+  if(track.scrollWidth>box.clientWidth+2){
+    const off=track.scrollWidth-box.clientWidth;
+    track.style.setProperty('--mx',(-off)+'px');
+    const dur=Math.max(4,off/24);
+    track.style.setProperty('--mq',dur+'s');
+    track.classList.add('marquee');
+  }
+}
+function renderQueue(){
+  const list=(state&&state.queue)||[];
+  const el=q('qlist');
+  if(!list.length){el.classList.remove('on');el.innerHTML='';return}
+  el.classList.add('on');
+  el.innerHTML=list.slice(0,3).map(it=>`<div class="qitem" data-sid="${esc(it.id)}">
+    <span class="q-t">${esc(it.title||'?')}</span><span class="q-d">${fmt(it.durationMs)}</span></div>`).join('');
+  [...el.querySelectorAll('.qitem')].forEach(it=>it.onclick=()=>{
+    fetch('/api/sounds/'+it.dataset.sid+'/play',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});
+  });
+}
 function render(s){
   state=s;bars();
   const playing=s.status==='playing',cur=s.sound;
@@ -136,13 +192,17 @@ function render(s){
   q('titleText').textContent=cur?cur.title:'未在播放';
   q('title').querySelector('.fav')?.remove();
   if(cur&&cur.favorite){const f=document.createElement('span');f.className='fav';f.textContent='★';q('title').prepend(f)}
+  fitTitle();
   q('time').textContent=fmt(s.positionMs)+' / '+fmt(s.durationMs);
-  q('mode').textContent=(s.mode==='mic'?'麦克风':s.mode==='speakers'?'扬声器':'双路')+(s.workflow?' · 任务流 '+(s.workflow.step+1)+'/'+s.workflow.total:'')+(s.queue&&s.queue.length?' · 队列 '+s.queue.length:'');
-  q('cat').textContent=cur?(catName(cur.categoryId)||''):'';
+  q('mode').textContent=(s.mode==='mic'?'麦克风':s.mode==='speakers'?'扬声器':'双路');
+  q('dir').textContent=cur?(catName(cur.categoryId)||''):'';
   const hkEl=q('hk');const hk=cur?hkFor(cur.id,cur):null;const hkTxt=hk?hkLabel(hk):'';
   hkEl.textContent=hkTxt;hkEl.style.display=hkTxt?'inline-flex':'none';
   q('bPause').textContent=playing?'⏸':'▶';
   q('prog').style.width=(s.durationMs?Math.min(100,s.positionMs/s.durationMs*100):0)+'%';
+  // 工具条高亮态
+  q('bMic').classList.toggle('on',!!s.micMuted);
+  q('bPin').classList.toggle('on',topmost);
   // 频谱律动：优先后端分频段能量，无频谱时回退电平峰值；快速起、缓慢回落
   const spec=s.spectrum||[];
   const lvl=s.level||0;
@@ -158,6 +218,7 @@ function render(s){
   });
   const wf=s.workflow;q('wf').classList.toggle('on',!!wf);
   if(wf){q('wfText').textContent=(wf.name||'任务流')+' '+(wf.step+1)+'/'+wf.total+(wf.delayUntil?' · 等待':'');const p=q('wfProg');p.classList.toggle('wait',!!wf.delayUntil);p.style.width=((wf.step+(wf.delayUntil?1:0.5))/Math.max(1,wf.total)*100)+'%'}
+  renderQueue();
   fitOverlay();
 }
 function renderHotbar(){
@@ -192,6 +253,15 @@ function connect(){
 function act(name,body){return fetch('/api/player/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).catch(()=>{})}
 q('bPause').onclick=()=>{ if(state&&state.status==='playing')act('pause'); else act('resume'); };
 q('bStop').onclick=()=>act('stop_all');
+q('bPrev').onclick=()=>act('prev');
+q('bNext').onclick=()=>act('next');
+q('bRandom').onclick=()=>act('random_all');
+q('bMic').onclick=()=>act('mic_mute');
+q('bPin').onclick=()=>{
+  topmost=!topmost;
+  q('bPin').classList.toggle('on',topmost);
+  fetch('/api/overlay/topmost',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:topmost})}).catch(()=>{});
+};
 // 关闭悬浮窗：先走后端接口（悬浮窗窗口未注入 pywebview.api，桥接仅作兜底）
 q('bHide').onclick=()=>{
   fetch('/api/overlay/hide',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});

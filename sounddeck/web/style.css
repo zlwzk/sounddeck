@@ -76,6 +76,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .side-item .cnt { margin-left: auto; font-size: 11px; color: var(--fg-3); background: var(--bg-4); padding: 0 6px; border-radius: 8px; }
 .side-item.child { position: relative; }
 .side-item.child::before { content: ""; position: absolute; left: 6px; top: 4px; bottom: 4px; width: 1px; background: var(--line-2); opacity: .7; }
+.side-item .tw { width: 14px; flex: none; text-align: center; font-size: 10px; line-height: 1; color: var(--fg-3); cursor: pointer; user-select: none; }
+.side-item .tw:hover { color: var(--fg); }
+.side-item .tw:empty { cursor: default; }
 .side-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); }
 .side-item .hk { font-size: 10px; color: var(--fg-3); margin-left: 6px; }
 .mini { height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--fg-2); font-size: 11px; }
