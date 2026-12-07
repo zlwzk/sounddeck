@@ -26,11 +26,12 @@
   header .st.on { color:var(--ok); }
   /* 播放卡 */
   .pc { background:var(--bg2); padding:8px 14px 12px; border-bottom:1px solid var(--line); }
-  .now { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:22px; }
-  .now small { color:var(--fg2); font-weight:400; margin-left:6px; font-size:12px; }
+  .now { font-size:15px; font-weight:600; min-height:22px; }
+  .now .ttl { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .now small { display:block; color:var(--fg2); font-weight:400; margin:2px 0 0; font-size:12px; }
   .src-badge { display:inline-flex; align-items:center; margin-left:6px; padding:1px 7px; border-radius:9px; font-size:11px; color:#fff; background:linear-gradient(135deg,#7c5cff,#4f8cff); }
   .src-badge.voice { background:linear-gradient(135deg,#22c55e,#16a34a); }
-  .seek { height:22px; display:flex; align-items:center; touch-action:none; }
+  .seek { height:28px; display:flex; align-items:center; touch-action:none; }
   .seek .bar { position:relative; flex:1; height:6px; border-radius:3px; background:var(--bg3); }
   .seek .bar i { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:3px; background:var(--accent); }
   .seek .bar b { position:absolute; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.4); opacity:0; }
@@ -40,10 +41,11 @@
   .btn:active { transform:scale(.95); }
   .btn.on { background:var(--accent); border-color:var(--accent); color:#fff; }
   .btn.rec.on { background:var(--mic); border-color:var(--mic); }
-  .btn.sm { height:40px; font-size:13px; font-weight:600; }
+  .btn.sm { min-height:40px; height:auto; padding:7px 4px; font-size:13px; font-weight:600; line-height:1.15; white-space:normal; }
   .btn .q { position:absolute; top:6px; right:8px; font-size:10px; background:var(--accent); color:#fff; border-radius:8px; padding:0 6px; line-height:14px; }
-  .vol { display:flex; align-items:center; gap:10px; padding:8px 0 0; color:var(--fg2); font-size:13px; }
-  .vol input { flex:1; }
+  .volrow { display:flex; gap:12px; padding-top:8px; }
+  .vol { flex:1; display:flex; align-items:center; gap:8px; color:var(--fg2); font-size:13px; }
+  .vol input { flex:1; min-width:0; }
   input[type=range] { -webkit-appearance:none; appearance:none; height:6px; border-radius:3px; background:var(--bg3); outline:none; }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:var(--accent); }
   input[type=range]::-moz-range-thumb { width:22px; height:22px; border:none; border-radius:50%; background:var(--accent); }
@@ -83,7 +85,7 @@
   .sec button { background:none; border:0; color:var(--accent); font-size:13px; padding:4px; }
   /* 底部导航 */
   nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:var(--bg2); border-top:1px solid var(--line); padding-bottom:var(--sab); z-index:5; }
-  nav .n { flex:1; height:58px; border:0; background:none; color:var(--fg2); font-size:11px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; position:relative; }
+  nav .n { flex:1; height:58px; border:0; background:none; color:var(--fg2); font-size:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; position:relative; }
   nav .n i { font-style:normal; font-size:20px; line-height:1; }
   nav .n.on { color:var(--accent); }
   nav .n .q { position:absolute; top:6px; right:calc(50% - 20px); background:var(--accent); color:#fff; font-size:10px; border-radius:8px; padding:0 5px; line-height:14px; }
@@ -137,6 +139,8 @@
   .dcat .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .dcat .cnt { font-size:11px; color:var(--fg2); flex:none; }
   .dcat.on .cnt { color:#fff; }
+  .drawer-actions { display:flex; gap:8px; padding:0 12px 10px; }
+  .drawer-actions .btn.sm { flex:1; }
 </style>
 </head>
 <body>
@@ -158,8 +162,10 @@
     <button class="btn sm" id="stopAll">✕ 全部停止</button>
     <button class="btn sm" id="micmute">🎙 麦克风</button>
   </div>
-  <div class="vol"><span>🔊</span><input type="range" id="spk" min="0" max="100" value="100"></div>
-  <div class="vol"><span>🎙</span><input type="range" id="mic" min="0" max="100" value="100"></div>
+  <div class="volrow">
+    <div class="vol"><span>🔊</span><input type="range" id="spk" min="0" max="100" value="100"></div>
+    <div class="vol"><span>🎙</span><input type="range" id="mic" min="0" max="100" value="100"></div>
+  </div>
 </section>
 
 <main>
@@ -173,14 +179,10 @@
       <button class="btn sm" id="catDrawerOpen" style="flex:none;height:36px;padding:0 12px">☰ 分类</button>
       <div class="chips" id="tabs" style="flex:1;min-width:0;margin:0"></div>
     </div>
-    <div class="minirow" style="margin-bottom:10px">
-      <button class="btn sm" id="catAdd" style="flex:1">＋ 新建分类</button>
-      <button class="btn sm" id="catEdit" style="flex:1">✏ 管理当前分类</button>
-    </div>
     <div class="grid" id="grid"></div>
   </div>
   <div class="page" id="pg-search">
-    <div class="search"><input id="q" type="search" placeholder="搜索：名称 / 拼音首字母 / 标签" autocomplete="off" /><button class="btn sm" id="qSort" style="flex:none;width:70px">默认</button></div>
+    <div class="search"><input id="q" type="search" placeholder="搜索：名称 / 拼音首字母 / 标签" autocomplete="off" /><button class="btn sm" id="qSort" style="flex:none;padding:0 12px">默认</button></div>
     <div class="chips" id="tagChips"></div>
     <div class="list" id="sList"></div>
   </div>
@@ -276,6 +278,10 @@
 <div class="drawer-mask" id="catMask"></div>
 <aside class="drawer" id="catDrawer">
   <div class="dh"><span id="catDrawerTitle">分类 / 文件夹</span><button id="catDrawerClose" aria-label="关闭">✕</button></div>
+  <div class="drawer-actions">
+    <button class="btn sm" id="catAdd">＋ 新建</button>
+    <button class="btn sm" id="catEdit">✏ 管理</button>
+  </div>
   <div class="dlist" id="catDrawerList"></div>
 </aside>
 
