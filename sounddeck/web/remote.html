@@ -139,6 +139,7 @@
   .dcat .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .dcat .cnt { font-size:11px; color:var(--fg2); flex:none; }
   .dcat.on .cnt { color:#fff; }
+  .dcat .arrow { flex:none; width:22px; text-align:center; color:var(--fg2); font-size:12px; }
   .drawer-actions { display:flex; gap:8px; padding:0 12px 10px; }
   .drawer-actions .btn.sm { flex:1; }
 </style>
@@ -289,6 +290,8 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 let lib = null, state = null, ws = null, cat = null, hbPage = 0, query = "", qSort = "default", tagSel = new Set();
+const collapsed = new Set((() => { try { return JSON.parse(localStorage.getItem("sd_cat_collapsed") || "[]"); } catch { return []; } })());
+function persistCollapsed() { try { localStorage.setItem("sd_cat_collapsed", JSON.stringify([...collapsed])); } catch {} }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = ms => { const s = Math.round((ms||0)/1000); return String(Math.floor(s/60)).padStart(2,"0") + ":" + String(s%60).padStart(2,"0"); };
 const hk = h => h ? [...(h.mods||[]).map(m => m.toUpperCase()), h.kind==="mouse" ? "Mouse"+h.key : h.kind==="numpad" ? "Num"+h.code : String(h.key).toUpperCase()].join("+") : "";
@@ -433,13 +436,27 @@ $("#hbPages").onclick = e => { const t = e.target.closest("[data-pg]"); if (t) {
 $("#tabs").onclick = e => { const t = e.target.closest("[data-c]"); if (!t) return; cat = t.dataset.c; api("/api/select", "POST", {categoryId: cat === "__fav" || cat === "__all" ? null : cat}).catch(() => {}); renderLib(); };
 
 /* 分类侧边抽屉 */
+function walkCats(list, d, out) {
+  (list || []).forEach(c => {
+    const kids = c.children || [];
+    const hasKids = kids.length > 0;
+    const isCol = collapsed.has(c.id);
+    const arrow = hasKids
+      ? `<span class="arrow" data-toggle="${c.id}">${isCol ? "▸" : "▾"}</span>`
+      : `<span class="arrow"></span>`;
+    out.push(`<div class="dcat ${c.id===cat?"on":""}" data-c="${c.id}" style="padding-left:${10 + d*16}px">${arrow}<span class="nm">${esc(c.name)}</span><span class="cnt">${c.count}</span></div>`);
+    if (hasKids && !isCol) walkCats(kids, d + 1, out);
+  });
+}
 function renderCatDrawer() {
-  const cats = flatCats();
+  const favN = lib.sounds.filter(s => s.favorite).length;
+  const out = [
+    `<div class="dcat ${cat==="__fav"?"on":""}" data-c="__fav" style="padding-left:10px"><span class="arrow"></span><span class="nm">★ 收藏</span><span class="cnt">${favN}</span></div>`,
+    `<div class="dcat ${cat==="__all"?"on":""}" data-c="__all" style="padding-left:10px"><span class="arrow"></span><span class="nm">${lang==="en"?"All":"全部"}</span><span class="cnt">${lib.sounds.length}</span></div>`,
+  ];
+  walkCats(lib.categories, 0, out);
+  $("#catDrawerList").innerHTML = out.join("");
   $("#catDrawerTitle").textContent = lang === "en" ? "Categories / Folders" : "分类 / 文件夹";
-  $("#catDrawerList").innerHTML = cats.map(c => `
-    <div class="dcat ${c.id===cat?"on":""}" data-c="${c.id}" style="padding-left:${10 + c.d*16}px">
-      <span class="nm">${esc(c.name)}</span><span class="cnt">${c.count}</span>
-    </div>`).join("");
 }
 const openDrawer = () => { renderCatDrawer(); $("#catDrawer").classList.add("show"); $("#catMask").classList.add("show"); };
 const closeDrawer = () => { $("#catDrawer").classList.remove("show"); $("#catMask").classList.remove("show"); };
@@ -447,6 +464,14 @@ $("#catDrawerOpen").onclick = openDrawer;
 $("#catDrawerClose").onclick = closeDrawer;
 $("#catMask").onclick = closeDrawer;
 $("#catDrawerList").onclick = e => {
+  const tog = e.target.closest("[data-toggle]");
+  if (tog) {
+    const id = tog.dataset.toggle;
+    collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+    persistCollapsed();
+    renderCatDrawer();
+    return;
+  }
   const t = e.target.closest("[data-c]"); if (!t) return;
   cat = t.dataset.c;
   api("/api/select", "POST", {categoryId: cat === "__fav" || cat === "__all" ? null : cat}).catch(() => {});
