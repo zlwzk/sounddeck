@@ -83,7 +83,6 @@ BASS_WASAPI_TYPE_COUNT = 9
 BASS_MIXER_CHAN_BUFFER = 0x2000
 BASS_MIXER_CHAN_PAUSE = 0x8000
 BASS_MIXER_END = 0x10000
-BASS_MIXER_CHAN_REWIND = 0x10000  # 允许对 mixer 源向后定位（进度条拖回）
 BASS_MIXER_NORAMPIN = 0x1000
 BASS_SPLIT_SLAVE = 0x1000
 BASS_MIXER_LIMIT = 0x4000000  # 防止 mixer 超过设备可接受的处理量
@@ -667,6 +666,8 @@ class WasapiOutput:
         self.fed_bytes = 0
         self.peak = 0.0
         self.measure = False  # 由引擎置 True：在回调里顺便计算电平
+        self.fft_bins: list[float] = []  # 回调内生成的频谱快照（供前端律动，不再回拉解码通道）
+        self._fft_tick = 0
 
     def init(self) -> None:
         b = self.bass
@@ -696,6 +697,31 @@ class WasapiOutput:
             self.bass.wasapi.BASS_WASAPI_Free(self.device)
             self.initialized = False
 
+    def _update_fft(self, arr, np) -> None:
+        """在回调线程内对已填充缓冲做一帧频谱，存快照；不回拉解码通道，避免与输出抢数据。"""
+        self._fft_tick += 1
+        if self._fft_tick % 5 != 0:
+            return
+        if arr.size < 32:
+            self.fft_bins = []
+            return
+        frame = arr[:512]
+        win = np.hanning(frame.size)
+        mag = np.abs(np.fft.rfft(frame * win))
+        mag = mag[1:]  # 去掉直流分量
+        if mag.size < 3:
+            self.fft_bins = []
+            return
+        buckets = 28
+        bands = np.logspace(np.log10(2), np.log10(max(3, mag.size - 1)), buckets + 1).astype(int)
+        out: list[float] = []
+        for i in range(buckets):
+            lo, hi = int(bands[i]), max(int(bands[i]) + 1, int(bands[i + 1]))
+            seg = mag[lo:hi]
+            v = float(np.sqrt(np.mean(seg * seg))) if seg.size else 0.0
+            out.append(round(min(1.0, v * 1.6), 3))
+        self.fft_bins = out
+
     def _proc(self, buffer: c_void_p, length: c_dword, user: c_void_p) -> c_dword:
         # 原生回调线程：直接走原始 DLL，不取锁（否则与主线程的 BASS_WASAPI_Free 互相等待）
         n = self.bass.raw.BASS_ChannelGetData(self.splitter, buffer, length)
@@ -709,21 +735,24 @@ class WasapiOutput:
             import numpy as np
 
             addr = buffer if isinstance(buffer, int) else (buffer.value or 0)
-            arr = None
             if n > 0:
                 arr = np.frombuffer(
                     (ctypes.c_float * int(n // 4)).from_address(addr), dtype=np.float32
                 )
+                # 清理 NaN/Inf：坏样本直接送设备会变成爆音/电流杂音
+                if not np.all(np.isfinite(arr)):
+                    arr[~np.isfinite(arr)] = 0.0
                 pk = float(np.abs(arr).max()) if arr.size else 0.0
-                # 软限幅：归一化增益后个别素材峰值会超过 0 dBFS，硬削波会产生爆音/噼啪。
-                # 仅在接近饱和时用 tanh 平滑压缩，正常电平几乎不受影响。
-                if pk > 0.95 and arr.size:
+                # 软限幅：仅在真正接近/超过 0 dBFS 时平滑压缩；正常电平不被 tanh 染色失真
+                if pk > 1.0 and arr.size:
                     np.tanh(arr / 0.92, out=arr)
                     arr *= 0.92
                 if self.measure:
                     self.peak = pk if pk > self.peak * 0.85 else self.peak * 0.85
+                    self._update_fft(arr, np)
             elif self.measure:
-                pk = 0.0
+                self.peak = 0.0
+                self.fft_bins = []
         except Exception:
             pass
         return length

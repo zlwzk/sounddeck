@@ -14,13 +14,11 @@ from . import media
 from .bass import (
     BASS_MIXER_CHAN_PAUSE,
     BASS_MIXER_NORAMPIN,
-    BASS_MIXER_CHAN_REWIND,
     BASS_MIXER_END,
     BASS_POS_BYTE,
     BASS_STREAM_DECODE,
     BASS_SAMPLE_FLOAT,
     BASS_ATTRIB_VOL,
-    BASS_DATA_FFT1024,
     BassError,
     LoopbackRecorder,
     WasapiOutput,
@@ -433,7 +431,7 @@ class Engine:
         def work() -> None:
             try:
                 lufs = self.loudness_of(path, True)
-                g = gain_for(lufs, self._norm_target()) * vol_factor
+                g = max(0.0, min(2.5, gain_for(lufs, self._norm_target()) * vol_factor))
                 with self.lock:
                     if self.dec == dec and self.status in ("playing", "paused"):
                         # 平滑过渡到分析后的增益，避免播放中途音量硬跳产生咔哒声。
@@ -497,10 +495,12 @@ class Engine:
             if isinstance(sv, (int, float)):
                 vol_factor = max(0.0, min(1.5, float(sv)))
             gain = self._norm_gain_cached(sound) * vol_factor if mode != "speakers" else vol_factor
+            # 增益封顶：响度归一化只按 RMS 拉抬，不看瞬态峰值；过高增益会把峰值推过 0 dBFS 削成爆音。
+            gain = max(0.0, min(2.5, gain))
             self.bass.set_volume(dec, gain)
             if mode != "speakers":
                 self._refine_gain_async(sound, dec, vol_factor)
-            self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN | BASS_MIXER_CHAN_REWIND)
+            self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN)
             fade_in = int(self.lib.settings.get("fade_in_ms", 0) or 0)
             if fade_in > 0:
                 self.bass.set_volume(dec, 0.0)
@@ -556,7 +556,7 @@ class Engine:
             with self.lock:
                 dec = self.bass.create_decoder(p)
                 self.bass.set_volume(dec, 1.0)
-                self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN | BASS_MIXER_CHAN_REWIND)
+                self.bass.mix.BASS_Mixer_StreamAddChannel(self.mixer, dec, BASS_MIXER_NORAMPIN)
                 # 仅麦克风：临时静音扬声器分流
                 spk = self.split.get("speakers")
                 if spk:
@@ -725,32 +725,16 @@ class Engine:
         return round(out.peak, 3) if out else 0.0
 
     def spectrum(self, buckets: int = 28) -> list[float]:
-        """轻量实时频谱：对 mixer 取一帧 FFT，按对数频率归并为 buckets 个频段能量（0~1）。
+        """实时频谱：读取扬声器输出回调内生成的频谱快照（0~1）。
 
-        仅在监控线程调用（非音频回调），失败或空闲时返回空列表，前端回退用电平律动。
+        关键：解码 mixer 正被输出回调实时喂给设备，绝不能再从它身上 GetData 取 FFT，
+        否则那一帧样本被偷走、输出错位爆裂。快照由 WasapiOutput 在回调线程内算好。
+        空闲或无输出时返回空列表，前端回退用电平律动。
         """
         if not self.dec or self.status != "playing":
             return []
-        try:
-            import ctypes
-            import numpy as np
-
-            fft = (ctypes.c_float * 512)()
-            n = self.bass.bass.BASS_ChannelGetData(self.mixer, fft, BASS_DATA_FFT1024)
-            if n <= 0:
-                return []
-            spec = np.frombuffer(ctypes.string_at(fft, ctypes.sizeof(fft)), dtype=np.float32)[:512]
-            n = len(spec)
-            bands = np.logspace(np.log10(2), np.log10(max(3, n - 1)), buckets + 1).astype(int)
-            out: list[float] = []
-            for i in range(buckets):
-                lo, hi = int(bands[i]), max(int(bands[i]) + 1, int(bands[i + 1]))
-                seg = spec[lo:hi]
-                v = float(np.sqrt(np.mean(seg * seg))) if seg.size else 0.0
-                out.append(round(min(1.0, v * 1.6), 3))
-            return out
-        except Exception:
-            return []
+        out = self.outputs.get("speakers") or next(iter(self.outputs.values()), None)
+        return list(out.fft_bins) if out and out.fft_bins else []
 
     def state(self) -> dict:
         cur = self.current
