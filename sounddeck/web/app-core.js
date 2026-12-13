@@ -45,7 +45,7 @@
     "播放（扬声器 + 麦克风）": "Play (speakers + mic)", "仅扬声器播放": "Play speakers only", "仅麦克风播放": "Play mic only", "取消收藏": "Unfavorite", "重命名（同步源文件）": "Rename (sync file)", "设置热键…": "Set hotkey…", "清除热键": "Clear hotkey",
     "添加到热栏": "Add to hotbar", "从热栏移除": "Remove from hotbar", "在资源管理器中显示": "Show in Explorer", "编辑（裁剪 / 淡入淡出 / 归一化）": "Edit (trim / fade / normalize)", "从列表移除": "Remove from list", "移除并把文件放入回收站": "Remove and recycle file",
     "下一首播放": "Play next", "加入队列": "Add to queue", "移出队列": "Remove from queue", "试听前 3 秒": "Preview 3s", "标签与属性…": "Tags & properties…", "切片到编辑器": "Slice in editor",
-    "播放队列": "Play queue", "任务流": "Workflows", "清空": "Clear", "暂无队列": "Queue is empty", "统计": "Statistics", "悬浮窗": "Overlay", "设置已保存": "Settings saved", "播放与音频": "Playback & audio", "设备": "Devices", "Auto Keys": "Auto Keys", "录音": "Recorder", "界面": "Interface", "遥控与启动": "Remote & startup", "关于": "About",
+    "播放队列": "Play queue", "任务流": "Workflows", "清空": "Clear", "暂无队列": "Queue is empty", "统计": "Statistics", "悬浮窗": "Overlay", "设置已保存": "Settings saved", "播放与音频": "Playback & audio", "设备": "Devices", "Auto Keys": "Auto Keys", "录音": "Recorder", "界面": "Interface", "遥控与启动": "Remote & startup", "关于": "About", "语音按键": "Voice keys",
     "主题": "Theme", "密度": "Density", "舒适": "Comfortable", "紧凑": "Compact", "语言": "Language", "显示热栏": "Show hotbar", "热栏行数": "Hotbar rows", "保存并关闭": "Save & close",
   };
   const T = (s) => (S.lang === "en" && I18N[s]) || s;
@@ -54,6 +54,7 @@
     "无法打开文件对话框": "Could not open the file dialog", "打开日志文件夹": "Open log folder", "操作失败": "Operation failed", "已添加": "Added", "个声音": "sounds", "添加失败": "Add failed", "文件夹库已添加": "Folder library added", "已移除": "Removed", "移除失败": "Remove failed", "热键已设置": "Hotkey set",
     "▶ 试听": "▶ Preview", "▶ 试听选区": "▶ Preview selection", "裁切保留选区": "Crop to selection", "删除选区": "Delete selection", "淡入 0.5s": "Fade in 0.5s", "淡出 0.5s": "Fade out 0.5s", "响度归一化": "Normalize loudness", "变速": "Change speed", "变调": "Change pitch", "裁首尾静音": "Trim edge silence", "去中间静音": "Remove inner silence", "叠加音频…": "Overlay audio…", "撤销": "Undo", "选区精度": "Selection precision", "🔍 放大选区": "🔍 Zoom to selection", "选区另存为新声音": "Save selection as new sound", "另存为…": "Save as…", "完成": "Done", "所有编辑已写入源文件": "All edits have been written to the source file", "选区": "Selection", "无": "none",
     "播放": "Play", "语音触发": "Voice trigger", "语音触发词…": "Voice trigger…", "替换音频…": "Replace audio…", "已替换音频": "Audio replaced", "替换失败": "Replace failed", "设置热键…": "Set hotkey…", "移除颜色": "Remove color", "从热栏移除": "Remove from hotbar", "拖动声音到热栏": "Drag a sound to the hotbar", "或右键声音选择「添加到热栏」": "or right-click a sound and choose Add to hotbar", "添加到热栏": "Add to hotbar", "重命名": "Rename", "新建子分类": "New subcategory", "设置随机播放热键…": "Set random-play hotkey…", "删除分类（声音移到默认）": "Delete category (move sounds to default)", "分类名称：": "Category name:", "子分类名称：": "Subcategory name:", "新分类": "New category", "请输入文件夹路径：": "Enter folder path:", "分类": "Category", "颜色": "Color",
+    "触发短语": "Phrases", "动作类型": "Action", "组合键": "Keys", "鼠标键": "Mouse button", "长按": "Hold", "连发": "Repeat", "滚轮方向": "Wheel", "当前匹配": "Current match", "启用语音按键": "Enable voice keys", "冷却（秒）": "Cooldown (s)", "选择配置": "Profile", "绑定进程（逗号分隔）": "Processes (comma separated)", "语音按键规则": "Voice key rules", "改名": "Rename", "删除": "Delete", "＋ 添加规则": "+ Add rule", "命中预览": "Hit preview", "单击组合键": "Key combo", "鼠标点击": "Mouse click", "上滚": "Wheel up", "下滚": "Wheel down", "左键": "Left", "右键": "Right", "中键": "Middle", "侧键 1": "Side X1", "侧键 2": "Side X2",
   });
   const translateDom = (root) => {
     if (S.lang !== "en") return;
@@ -84,6 +85,24 @@
     setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; setTimeout(() => el.remove(), 300); }, 3600);
   }
 
+  // ---------- 语音按键（VoiceKeys）面板状态 ----------
+  let VK = { status: null, profiles: [], curId: null };
+  function actionDescVk(a) {
+    if (!a) return "";
+    const t = a.type;
+    if (t === "key" || t === "hold" || t === "repeat") return (a.keys || []).join("+");
+    if (t === "mouse") return "Mouse " + a.button;
+    if (t === "wheel") return "Wheel " + a.wheel;
+    return t;
+  }
+  function vkLive(data) {
+    if (!data) return;
+    if (data.process != null) { const m = $("#vkMatch"); if (m) m.textContent = data.profile ? `${data.process} → ${data.profile}` : (data.process || ""); }
+    const tx = $("#vkLastText"); if (tx) tx.textContent = data.text || "—";
+    const hit = $("#vkLastHit");
+    if (hit) hit.textContent = data.hit ? `→ ${(data.hit.phrases || []).join("/")} · ${actionDescVk(data.hit.action)}${data.hit.ok ? "" : "（未执行）"}` : "";
+  }
+
   // ---------- WebSocket ----------
   function connect() {
     const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -110,6 +129,7 @@
       case "voice_measuring": toast("正在测量语音响度", `${data.device} · 请正常说话 ${data.seconds} 秒`); break;
       case "voice": if ($("#v_text")) renderVoiceLive(data); break;
       case "hotkeys": $("#hotkeyBtn").classList.toggle("on", !!data.enabled); break;
+      case "voice_keys": vkLive(data); break;
       case "selection": if (data.categoryId) { S.currentCat = data.categoryId; renderSidebar(); renderTable(); } break;
       case "category_selected": if (data.id) { S.currentCat = data.id; renderSidebar(); renderTable(); } break;
     }

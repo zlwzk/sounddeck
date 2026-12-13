@@ -3,9 +3,16 @@
 > **面向语音聊天与游戏的现代本地声音板**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.7-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.8-4f8cff)
 
 ---
+
+## ✨ v1.6.8 语音按键助手 · 说短语自动按游戏键
+
+- **语音旁路匹配独立成组**：复用现有离线识别文本，另起一套与声音触发词完全隔离的「说什么 → 按什么」规则；声音触发照常播放音效，互不干扰，原有播放 / 分类 / 队列 / 遥控 / 热键 / PTT 链路不受影响。
+- **按游戏进程自动切换配置**：可为不同游戏建立独立 Profile（绑定进程名 + 黑白名单兜底），后台监控前台进程，切换游戏时自动套用对应规则；配置按 Profile 持久化，支持快照备份与损坏自愈。
+- **动作类型覆盖常用操作**：单击组合键、鼠标点击（左键 / 右键 / 中键 / 侧键）、长按（保持毫秒后松开）、连发（次数 + 间隔）、上下滚轮；同一规则带冷却，避免一句话重复触发。
+- **默认关闭、手动开启**：总开关默认关，开启后才启动进程监控；规则与声音库分目录存放，可随时清空。宏序列步骤编辑器与横向滚轮为预留能力，后续版本开放。
 
 ## ✨ v1.6.7 数据线直连完善 · 自动桥接与状态可见
 

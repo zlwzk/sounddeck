@@ -43,7 +43,7 @@
     let dev = S.devCache?.dev || { devices: [], mic: null };
     let recs = S.devCache?.recs || [];
     const opt = (list, cur, key = "id", name = "name") => list.map((d) => `<option value="${esc(d[key])}" ${d[key] === cur ? "selected" : ""}>${esc(d[name])}</option>`).join("");
-    const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["voice", T("语音触发")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["storage", T("缓存与日志")], ["about", T("关于")]];
+    const tabs = [["audio", T("播放与音频")], ["devices", T("设备")], ["hotkeys", T("热键")], ["voice", T("语音触发")], ["vk", T("语音按键")], ["autokeys", T("Auto Keys")], ["recorder", T("录音")], ["interface", T("界面")], ["remote", T("遥控与启动")], ["storage", T("缓存与日志")], ["about", T("关于")]];
     const m = modal(`<div class="modal-h">设置<span class="x tb">✕</span></div><div class="tabs">${tabs.map(([k, n]) => `<div class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}</div>`).join("")}</div><div class="modal-b" id="setBody"></div><div class="modal-f"><button class="btn primary" id="setSave">保存并关闭</button></div>`, "lg");
     const body = $("#setBody", m);
     const specialNames = { stop: "停止", play_pause: "暂停/继续", prev: "上一首", next: "下一首", random: "分类内随机", random_all: "全库随机", prev_category: "上一个分类", next_category: "下一个分类", start_recording: "开始录音", stop_recording: "停止录音", jump_back: "后退 N 秒", jump_forward: "前进 N 秒", volume_down: "音量 -", volume_up: "音量 +", mute: "静音", mode_default: "模式：双路", mode_speakers: "模式：扬声器", mode_mic: "模式：麦克风", mode_next: "切换模式", toggle_autokeys: "开关 Auto Keys", toggle_hotkeys: "开关热键", repeat: "单曲循环", continue: "连播", stop_all: "全部停止（含队列/任务流）", overlay: "显示/隐藏悬浮窗", queue_selected: "选中声音加入队列", mic_mute: "静音麦克风输出" };
@@ -141,7 +141,8 @@
           <div class="field"><label></label><div class="v"><button class="btn" id="s_cachecheck">${S.lang === "en" ? "Self-check" : "自检"}</button><button class="btn" id="s_cacheclean">${S.lang === "en" ? "Clean cache" : "清理缓存"}</button></div></div>
           <div class="section">${S.lang === "en" ? "Logs" : "日志"}</div>
           <div class="field"><label></label><div class="v"><button class="btn" id="s_logview">${S.lang === "en" ? "View log" : "查看日志"}</button><button class="btn" id="s_logs">${S.lang === "en" ? "Open log folder" : "打开日志文件夹"}</button><span class="hint">${S.lang === "en" ? "app.log records API calls, file dialogs, scan/delete and UI errors" : "app.log 记录接口调用、文件对话框、扫描 / 删除与界面报错，反馈问题时请附上"}</span></div></div>`,
-        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.6.7</div></div></div><div class="note">面向语音聊天与游戏的本地声音板：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、兼容 Soundpad 遥控协议的接入接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound / UwUpad 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        vk: `<div id="vkBody"></div>`,
+        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.6.8</div></div></div><div class="note">面向语音聊天与游戏的本地声音板：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、兼容 Soundpad 遥控协议的接入接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound / UwUpad 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       if (t === "hotkeys") loadConflicts();
@@ -197,6 +198,7 @@
     function bindBody() {
       on("s_refresh", async () => { const b = $("#s_refresh", m); if (b) { b.disabled = true; b.textContent = "…"; } const c = await refreshDevices(true); dev = c.dev; recs = c.recs; render(); });
       if ($("#v_enable", m)) bindVoice();
+      if ($("#vkBody", m)) bindVk();
       on("s_updnow", async () => { const b = $("#s_updnow", m); b.disabled = true; try { const r = await api("/api/update/check?force=1"); $("#s_updnote", m).textContent = updateNote(r); if (r.update) offerUpdate(r); } catch (e) { $("#s_updnote", m).textContent = T("检查失败"); } b.disabled = false; });
       on("s_measure", async () => { try { const r = await api("/api/voice/measure", "POST", { seconds: 5 }); $("#s_voice", m).textContent = r.lufs; toast("语音响度", `${r.lufs} LUFS（${r.device}）`, "ok"); } catch (e) { toast("测量失败", e.message, "err"); } });
       on("s_vas_pick", async () => { const f = await pickFiles(); if (f && f[0]) $("#s_vas", m).value = f[0]; });
@@ -245,7 +247,7 @@
       catch (e) { toast("保存失败", e.message, "err"); }
     };
     $$("[data-thm]", m).forEach((el) => el.onclick = () => { $$("[data-thm]", m).forEach((x) => x.classList.remove("on")); el.classList.add("on"); });
-    const op = g("s_opacity"); if (op) op.oninput = () => { $("#s_opacityV", m).textContent = op.value + "%"; };
+    const op = $("#s_opacity", m); if (op) op.oninput = () => { $("#s_opacityV", m).textContent = op.value + "%"; };
   }
   function akRuleHtml(r, i) {
     return `<div class="rule" data-ak="${r.id || i}"><div class="rh"><b>规则 ${i + 1}</b><span class="del" data-akdel="${i}">删除</span></div>
@@ -256,6 +258,142 @@
       <div class="field"><label>提前量 ms</label><div class="v"><input type="number" class="ak-lead" value="${r.lead_ms ?? 120}"></div></div>
       <div class="field"><label>仅热键触发时</label><div class="v"><input type="checkbox" class="ak-only" ${r.only_hotkey !== false ? "checked" : ""}></div></div></div></div>`;
   }
+  // ---------- 语音按键（VoiceKeys）面板 ----------
+  // 宏序列（macro）步骤编辑器后置，暂不暴露；横向滚轮底层接口未开放，先只留上下。
+  const VK_TYPES = [["key", "单击组合键"], ["mouse", "鼠标点击"], ["hold", "长按"], ["repeat", "连发"], ["wheel", "滚轮"]];
+  const VK_MOUSE = [["left", "左键"], ["right", "右键"], ["middle", "中键"], ["x1", "侧键 1"], ["x2", "侧键 2"]];
+  const VK_WHEEL = [["up", "上滚"], ["down", "下滚"]];
+
+  async function bindVk() {
+    const m = $("#modal") || document;
+    try {
+      const [status, profiles] = await Promise.all([api("/api/vk/status"), api("/api/vk/profiles")]);
+      VK.status = status || {};
+      VK.profiles = profiles || [];
+      if (!VK.curId || !VK.profiles.find((p) => p.id === VK.curId)) VK.curId = VK.profiles[0]?.id || null;
+    } catch (e) {
+      $("#vkBody", m).innerHTML = `<div class="note" style="color:var(--danger)">${esc(e.message)}</div>`;
+      return;
+    }
+    renderVk();
+  }
+
+  function vkRuleHtml(rule, i) {
+    const a = rule.action || {};
+    const keys = (a.keys || []).join(", ");
+    const opt = (list, cur) => list.map(([v, n]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${n}</option>`).join("");
+    const cur = a.type || "key";
+    const rows = {
+      key: `<div class="field vk-args" data-args="key"><label>组合键</label><div class="v"><input type="text" class="vk-keys" value="${esc(keys)}" placeholder="ctrl, shift, a"><span class="hint">修饰键：ctrl/alt/shift/win，逗号分隔</span></div></div>`,
+      mouse: `<div class="field vk-args" data-args="mouse"><label>鼠标键</label><div class="v"><select class="vk-btn">${opt(VK_MOUSE, a.button || "left")}</select></div></div>`,
+      hold: `<div class="field vk-args" data-args="hold"><label>长按</label><div class="v"><input type="text" class="vk-keys" value="${esc(keys)}" placeholder="w"><input type="number" class="vk-hold" value="${a.holdMs ?? 300}" min="0"><span class="hint">毫秒后松开</span></div></div>`,
+      repeat: `<div class="field vk-args" data-args="repeat"><label>连发</label><div class="v"><input type="text" class="vk-keys" value="${esc(keys)}" placeholder="空格"><input type="number" class="vk-times" value="${a.repeat?.times ?? 3}" min="1"><input type="number" class="vk-int" value="${a.repeat?.intervalMs ?? 120}" min="20"><span class="hint">次数 / 间隔 ms</span></div></div>`,
+      wheel: `<div class="field vk-args" data-args="wheel"><label>滚轮方向</label><div class="v"><select class="vk-wheel">${opt(VK_WHEEL, a.wheel || "down")}</select></div></div>`,
+      macro: `<div class="field vk-args" data-args="macro"><label>宏序列</label><div class="v"><input type="text" class="vk-macro" placeholder="步骤编辑器后续版本开放" disabled><span class="hint">当前版本暂不执行宏序列</span></div></div>`,
+    };
+    const argHtml = Object.keys(rows).map((k) => k === cur ? rows[k] : rows[k].replace('data-args="', 'style="display:none" data-args="')).join("");
+    return `<div class="rule" data-vkrule="${i}" data-rid="${esc(rule.id || "")}">
+      <div class="rh"><b>规则 ${i + 1}</b><span class="hint">启用</span><input type="checkbox" class="vk-en" ${rule.enabled !== false ? "checked" : ""}><span class="del" data-vkdel="${i}">删除</span></div>
+      <div class="kv">
+        <div class="field"><label>触发短语</label><div class="v"><input type="text" class="vk-ph" value="${esc((rule.phrases || []).join(", "))}" placeholder="开火, 跳跃"></div></div>
+        <div class="field"><label>动作类型</label><div class="v"><select class="vk-type">${VK_TYPES.map(([v, n]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
+        ${argHtml}
+      </div></div>`;
+  }
+
+  function renderVk() {
+    const m = $("#modal") || document;
+    const st = VK.status || {};
+    const p = VK.profiles.find((x) => x.id === VK.curId) || null;
+    const body = $("#vkBody", m);
+    body.innerHTML = `
+      <div class="field"><label>启用语音按键</label><div class="v"><div class="switch ${st.enabled ? "on" : ""}" id="vkEnable"></div><span class="hint">说出短语自动按游戏按键；默认关闭，仅在绑定进程内生效</span></div></div>
+      <div class="field"><label>冷却（秒）</label><div class="v"><input type="number" id="vkCool" min="0.5" max="30" step="0.5" value="${st.cooldown ?? 2}"><span class="hint">同一规则在冷却内不重复触发</span></div></div>
+      <div class="field"><label>当前匹配</label><div class="v"><span id="vkMatch">${esc(st.matchedProfileName || st.currentProcess || "—")}</span></div></div>
+      <div class="section">游戏配置（Profile）</div>
+      <div class="field"><label>选择配置</label><div class="v">
+        <select id="vkProfile">${VK.profiles.map((x) => `<option value="${esc(x.id)}" ${x.id === VK.curId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+        <button class="btn" id="vkNew">新建</button>
+        <button class="btn ghost" id="vkRename">改名</button>
+        <button class="btn ghost" id="vkDel">删除</button>
+      </div></div>
+      <div class="field"><label>绑定进程（逗号分隔）</label><div class="v"><input type="text" id="vkProcs" value="${esc((p?.processes || []).join(", "))}" placeholder="csgo.exe, valorant.exe"><span class="hint">前台为这些进程时才使用本配置；留空 = 兜底默认配置</span></div></div>
+      <div class="section">语音按键规则</div>
+      <div id="vkRules">${(p?.rules || []).map((r, i) => vkRuleHtml(r, i)).join("") || '<div class="note">暂无规则：说出短语 → 按组合键 / 鼠标 / 宏序列。</div>'}</div>
+      <button class="btn" id="vkRuleAdd">＋ 添加规则</button>
+      <div class="note">命中预览：<span id="vkLastText">${esc(st.lastText || "—")}</span> <span id="vkLastHit"></span></div>`;
+
+    $("#vkEnable", m).onclick = async () => {
+      const next = !$("#vkEnable", m).classList.contains("on");
+      $("#vkEnable", m).classList.toggle("on", next);
+      try { await api("/api/vk/enable", "POST", { enabled: next }); toast("语音按键", next ? "已开启" : "已关闭", "ok"); }
+      catch (e) { toast("操作失败", e.message, "err"); renderVk(); }
+    };
+    $("#vkCool", m).onchange = async (e) => { try { await api("/api/vk/settings", "POST", { cooldown: +e.target.value || 2 }); } catch (err) { toast("保存失败", err.message, "err"); } };
+    $("#vkProfile", m).onchange = (e) => { VK.curId = e.target.value; renderVk(); };
+    $("#vkNew", m).onclick = async () => {
+      try {
+        const saved = await api("/api/vk/profiles", "POST", { name: "新游戏配置", processes: [], rules: [] });
+        VK.profiles.push(saved); VK.curId = saved.id; renderVk();
+      } catch (e) { toast("新建失败", e.message, "err"); }
+    };
+    $("#vkRename", m).onclick = () => {
+      if (!p) return;
+      const name = prompt("配置名称：", p.name);
+      if (name == null) return;
+      p.name = name.trim() || p.name;
+      saveVkProfile().then(() => renderVk());
+    };
+    $("#vkDel", m).onclick = async () => {
+      if (!p) return;
+      if (!confirm(`删除配置「${p.name}」及其全部规则？`)) return;
+      try {
+        await api("/api/vk/profiles/" + encodeURIComponent(p.id), "DELETE");
+        VK.profiles = VK.profiles.filter((x) => x.id !== p.id);
+        VK.curId = VK.profiles[0]?.id || null; renderVk();
+      } catch (e) { toast("删除失败", e.message, "err"); }
+    };
+    $("#vkProcs", m).onchange = saveVkProfile;
+    $("#vkRuleAdd", m).onclick = () => {
+      if (!p) { toast("请先新建游戏配置", "", "err"); return; }
+      p.rules = p.rules || [];
+      p.rules.push({ id: "", phrases: [], enabled: true, action: { type: "key", keys: [], button: "left", wheel: "down", holdMs: 300, repeat: { times: 3, intervalMs: 120 }, macro: [] } });
+      renderVk(); saveVkProfile();
+    };
+    $$("[data-vkdel]", body).forEach((b) => b.onclick = () => {
+      if (!p) return;
+      p.rules.splice(+b.dataset.vkdel, 1); renderVk(); saveVkProfile();
+    });
+    $$(".vk-type", body).forEach((sel) => sel.onchange = () => {
+      const el = sel.closest(".rule"); if (!el) return;
+      $$(".vk-args", el).forEach((f) => f.style.display = f.dataset.args === sel.value ? "" : "none");
+    });
+  }
+
+  function collectVkRules() {
+    const m = $("#modal") || document;
+    return $$("#vkRules .rule", m).map((el) => {
+      const type = $(".vk-type", el).value;
+      const usesKeys = ["key", "hold", "repeat"].includes(type);
+      const keysEl = $(".vk-keys", el);
+      const keys = usesKeys ? (keysEl ? keysEl.value : "").split(",").map((s) => s.trim()).filter(Boolean) : [];
+      const action = { type, keys, button: $(".vk-btn", el)?.value || "left", wheel: $(".vk-wheel", el)?.value || "down", holdMs: +($(".vk-hold", el)?.value || 0) || 0, repeat: { times: +($(".vk-times", el)?.value || 1) || 1, intervalMs: +($(".vk-int", el)?.value || 120) || 120 }, macro: [] };
+      return { id: el.dataset.rid || undefined, phrases: ($(".vk-ph", el).value || "").split(",").map((s) => s.trim()).filter(Boolean), enabled: $(".vk-en", el).checked, action, note: "" };
+    });
+  }
+
+  async function saveVkProfile() {
+    const m = $("#modal") || document;
+    const p = VK.profiles.find((x) => x.id === VK.curId); if (!p) return;
+    p.processes = ($("#vkProcs", m).value || "").split(",").map((s) => s.trim()).filter(Boolean);
+    p.rules = collectVkRules();
+    try {
+      const saved = await api("/api/vk/profiles", "POST", p);
+      const idx = VK.profiles.findIndex((x) => x.id === saved.id);
+      VK.profiles[idx] = saved;
+    } catch (e) { toast("保存失败", e.message, "err"); }
+  }
+
   function applyTheme(t) {
     document.documentElement.dataset.theme = ["light", "sakura", "cyber", "ocean"].includes(t) ? t : "dark";
     document.body.classList.toggle("light", t === "light");

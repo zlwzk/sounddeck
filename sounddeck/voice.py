@@ -214,6 +214,11 @@ class VoiceTrigger:
                 break
         self.last_hit = hit or {}
         self._emit({"text": text, "hit": hit, "status": self.status})
+        # 旁路分流到独立的语音按键规则（与声音触发词隔离，不影响既有播放）
+        try:
+            self.app.vk.on_text(text)
+        except Exception as exc:
+            logs.warn("语音按键分流异常: %s", exc)
         if hit:
             logs.info("语音触发播放 %s（%s）", hit["title"], text)
             s = self.app.lib.sound(hit["id"])

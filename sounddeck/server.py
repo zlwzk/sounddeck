@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import media, logs, lan, usb
 from .voice import VoiceTrigger, download_model
+from .voice_keys import VoiceKeys
 from .engine import Engine
 from .hotkeys import SPECIAL_ACTIONS, capture_next_hotkey, validate_hotkey
 from .library import Library, fmt_duration, hotkey_label
@@ -113,6 +114,7 @@ class App:
         self.hotkeys = None
         self.overlay = None  # 由 app.py 注入（悬浮窗控制器）
         self.voice = VoiceTrigger(self)
+        self.vk = VoiceKeys(self)
         self._queue: asyncio.Queue = None
         self._build_routes()
         self.engine.on_event(self._on_engine_event)
@@ -226,6 +228,7 @@ class App:
         self.engine.configure_outputs()
         if self.voice.enabled():
             threading.Thread(target=self.voice.apply, daemon=True, name="sd-voice-start").start()  # 首次可能需下载模型，不阻塞启动
+        self.vk.apply()  # 语音按键：按持久化开关启停进程监控（默认关闭）
         from .hotkeys import HotkeyManager
 
         self.hotkeys = HotkeyManager(self.lib, self.engine, self.handle_action, lambda: self._broadcast("hotkeys", {"enabled": self.hotkeys.enabled}))
@@ -565,6 +568,37 @@ class App:
             if self.voice.enabled():
                 self.voice.apply()
             return self.voice.state()
+
+        # ---------- 语音按键（VoiceKeys） ----------
+        @api.get("/api/vk/status")
+        async def vk_status():
+            return await asyncio.to_thread(self.vk.state)
+
+        @api.post("/api/vk/enable")
+        async def vk_enable(request: Request):
+            body = await request.json() if await request.body() else {}
+            return await asyncio.to_thread(self.vk.set_enabled, bool(body.get("enabled")))
+
+        @api.get("/api/vk/profiles")
+        async def vk_profiles():
+            return await asyncio.to_thread(self.vk.list_profiles)
+
+        @api.post("/api/vk/profiles")
+        async def vk_save_profile(request: Request):
+            body = await request.json() if await request.body() else {}
+            return await asyncio.to_thread(self.vk.save_profile, body)
+
+        @api.delete("/api/vk/profiles/{pid}")
+        async def vk_delete_profile(pid: str):
+            ok = await asyncio.to_thread(self.vk.delete_profile, pid)
+            if not ok:
+                raise HTTPException(404, "配置不存在")
+            return {"deleted": pid}
+
+        @api.post("/api/vk/settings")
+        async def vk_settings(request: Request):
+            body = await request.json() if await request.body() else {}
+            return await asyncio.to_thread(self.vk.store.save_settings, body)
 
         @api.post("/api/categories")
         async def add_category(request: Request):
@@ -1903,4 +1937,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.6.7"
+__version__ = "1.6.8"
