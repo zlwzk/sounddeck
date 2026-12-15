@@ -121,6 +121,8 @@
   .field label { flex:none; width:72px; font-size:13px; color:var(--fg2); }
   .field input, .field select { flex:1; height:38px; border-radius:10px; border:1px solid var(--line); background:var(--bg3); color:var(--fg); padding:0 10px; font-size:14px; -webkit-user-select:text; user-select:text; }
   .field input[type=range] { padding:0; }
+  .meter { flex:1; height:10px; border-radius:5px; background:var(--bg3); overflow:hidden; }
+  .meter i { display:block; height:100%; width:0; border-radius:5px; background:var(--accent); transition:width .12s ease; }
   .btn.sm.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   .minirow { display:flex; gap:8px; flex-wrap:wrap; }
   .minirow .btn.sm { flex:1; min-width:96px; }
@@ -252,6 +254,17 @@
       <div class="field"><label>扬声器</label><select id="devSpk"></select></div>
       <div class="field"><label>虚拟麦</label><select id="devMic"></select></div>
       <div class="kv" id="devHint"></div>
+    </div>
+
+    <div class="panel">
+      <h3 id="micTestTitle">麦克风测试</h3>
+      <div class="hint" id="micTestHint">对着麦克风正常说话，对照两条电平：麦克风电平与参考播放音尽量接近；偏低就调高麦克风，偏高就调低。</div>
+      <div class="field"><label id="micLbl">🎙 麦克风电平</label><div class="meter"><i id="micLevelBar"></i></div></div>
+      <div class="field"><label id="refLbl">🔊 参考音电平</label><div class="meter"><i id="refLevelBar"></i></div></div>
+      <div class="minirow" style="margin-top:8px">
+        <button class="btn sm" id="micTestToggle">开始测试</button>
+        <button class="btn sm primary" id="micTestPlay">▶ 试听参考音</button>
+      </div>
     </div>
 
     <div class="panel">
@@ -399,6 +412,7 @@ function render() {
   const pct = state.durationMs ? Math.min(100, state.positionMs/state.durationMs*100) : 0;
   $("#seekFill").style.width = pct + "%"; $("#seekThumb").style.left = pct + "%";
   $("#seekFill").style.background = state.playMode === "speakers" ? "var(--accent)" : "var(--mic)";
+  updateRefLevel();
   $("#play").textContent = state.status === "playing" ? "⏸" : "▶";
   $("#play").classList.toggle("on", state.status === "playing");
   $("#mode").textContent = T("mode")[state.playMode] || T("mode").both;
@@ -539,6 +553,41 @@ function renderDefaultPage() {
   $("#defPage").innerHTML = PAGES.map(p => `<option value="${p}" ${p === cur ? "selected" : ""}>${T(PAGE_LABEL[p])}</option>`).join("");
 }
 $("#defPage").onchange = e => persistDefaultPage(e.target.value);
+
+/* ---- 麦克风测试：麦克风电平 vs 参考播放音电平 ---- */
+let micTimer = null, micTestOn = false;
+function updateRefLevel() {
+  const l = state?.level || 0;
+  $("#refLevelBar").style.width = Math.min(100, l * 100) + "%";
+}
+async function pollMic() {
+  try {
+    const r = await api("/api/mic/test");
+    $("#micLevelBar").style.width = Math.min(100, (r.peak || 0) * 100) + "%";
+    if (r.error) toast(lang === "en" ? "Mic test failed" : "麦克风测试出错", r.error, "err");
+  } catch {}
+}
+function startMicPoll() { stopMicPoll(); micTimer = setInterval(pollMic, 300); }
+function stopMicPoll() { if (micTimer) { clearInterval(micTimer); micTimer = null; } }
+$("#micTestToggle").onclick = async () => {
+  if (!micTestOn) {
+    await api("/api/mic/test", "POST", { active: true }).catch(() => {});
+    micTestOn = true;
+    $("#micTestToggle").textContent = lang === "en" ? "Stop" : "停止";
+    startMicPoll();
+  } else {
+    await api("/api/mic/test", "POST", { active: false }).catch(() => {});
+    micTestOn = false;
+    $("#micTestToggle").textContent = lang === "en" ? "Start" : "开始测试";
+    stopMicPoll();
+    $("#micLevelBar").style.width = "0";
+  }
+};
+$("#micTestPlay").onclick = () => {
+  const s = state?.sound || (lib?.sounds || [])[0];
+  if (s) play(s);
+  else toast(lang === "en" ? "No sound available" : "暂无声音可试听");
+};
 
 async function renderDevices() {
   try {
@@ -779,6 +828,7 @@ function connect() {
 let lastQ = -1;
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js");
 document.addEventListener("contextmenu", e => e.preventDefault());
+window.addEventListener("beforeunload", () => { api("/api/mic/test", "POST", { active: false }).catch(() => {}); });
 applyLang();
 showPage(readDefaultPage(), { render: false });
 load().then(connect).catch(() => setTimeout(() => load().then(connect).catch(() => setTimeout(load, 1500)), 1500));

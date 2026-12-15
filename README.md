@@ -3,9 +3,15 @@
 > **面向语音聊天与游戏的现代本地声音板**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.9-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.7.0-4f8cff)
 
 ---
+
+## ✨ v1.7.0 麦克风测试 · 说话声与播放音响度对照
+
+- **设置页新增麦克风测试**：打开后实时显示麦克风电平条，同时给出参考播放音电平条；对着麦克风正常说话，对照两条电平是否接近——麦克风电平偏低就调高麦克风音量，偏高就适当调低，让「自己说话」和「推出去的音效」响度尽量一致。
+- 一键试听参考音（优先重播当前声音，否则取库里第一个声音）；测试只测量输入电平、不做声音回环，避免啸叫。
+- 后端新增常驻麦克风电平采集器，接口可复用于桌面端；离开遥控页自动释放采集流。
 
 ## ✨ v1.6.9 音频响度统一 · 遥控默认首页可定制
 

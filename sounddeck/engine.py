@@ -26,6 +26,7 @@ from .bass import (
 )
 from .library import Library
 from .loudness import gain_for, measure_lufs, peak_dbfs
+from .mic_meter import MicLevelMeter
 
 MIC_HINTS = ("cable input", "cable in", "vb-audio", "voicemod", "voicemeeter", "virtual mic", "steam streaming microphone", "nvidia", "sonar")
 
@@ -153,6 +154,7 @@ class Engine:
         self._load_norm_cache()
         self._prepaging: set[str] = set()
         self.autokeys = None  # 由 app 注入
+        self.mic_meter = MicLevelMeter()  # 设置页麦克风测试电平表
         self.status = "stopped"
         self._stop_flag = False
         self._seg_end: Optional[float] = None  # 当前片段区间结束秒（None = 整段）
@@ -718,6 +720,18 @@ class Engine:
         if not self.dec:
             return 0.0
         return self.bass.get_length_s(self.dec) * 1000.0
+
+    def start_mic_test(self) -> dict:
+        """启动麦克风电平采集（设备沿用设置里的录音设备）。"""
+        device = self.lib.settings.get("mic_device") or None
+        return self.mic_meter.start(device)
+
+    def stop_mic_test(self) -> dict:
+        self.mic_meter.stop()
+        return self.mic_meter.status()
+
+    def mic_test_status(self) -> dict:
+        return self.mic_meter.status()
 
     def level(self) -> float:
         """当前输出电平（取扬声器输出在 WASAPI 回调中测得的峰值）。"""

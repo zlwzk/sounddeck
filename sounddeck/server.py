@@ -530,6 +530,18 @@ class App:
             self.engine.refresh_devices()
             return [d for d in self.engine.devices if d["is_input"] and d["enabled"]]
 
+        # ---------- 麦克风测试（电平对照） ----------
+        @api.get("/api/mic/test")
+        async def mic_test_status():
+            return await asyncio.to_thread(self.engine.mic_test_status)
+
+        @api.post("/api/mic/test")
+        async def mic_test_toggle(request: Request):
+            body = await request.json() if await request.body() else {}
+            if body.get("active"):
+                return await asyncio.to_thread(self.engine.start_mic_test)
+            return await asyncio.to_thread(self.engine.stop_mic_test)
+
         # ---------- 语音识别触发 ----------
         @api.get("/api/voice/status")
         async def voice_status():
@@ -1937,4 +1949,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.6.9"
+__version__ = "1.7.0"
