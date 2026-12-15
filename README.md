@@ -3,9 +3,14 @@
 > **面向语音聊天与游戏的现代本地声音板**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.8-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.6.9-4f8cff)
 
 ---
+
+## ✨ v1.6.9 音频响度统一 · 遥控默认首页可定制
+
+- **总线动态保护，消除突响与爆音**：输出链路在既有素材响度归一化之外，新增轻量动态范围压缩与峰值砖顶两级保护；低电平信号原样通过、不做染色，仅对持续偏响的段落温和下压，快攻慢放保留瞬态细节，末端把峰值封在安全电平内，避免不同素材叠放后某一段突然特别响或削波成爆音。
+- **遥控默认首页改为「分类」**：手机遥控打开后默认落地分类页；同时在「设置 → 默认首页」提供热栏 / 分类 / 搜索 / 队列 / 工具 / 设置六个选项，选择后本地记忆，下次进入按所选首页打开。
 
 ## ✨ v1.6.8 语音按键助手 · 说短语自动按游戏键
 

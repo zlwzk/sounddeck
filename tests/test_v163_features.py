@@ -123,9 +123,11 @@ def test_pause_uses_remove_readd():
     assert "BASS_Mixer_StreamAddChannel(self.mixer, self.dec" in engine
 
 
-def test_output_soft_limiter_present():
+def test_output_dynamics_guard_present():
     bass = (ROOT / "sounddeck" / "bass.py").read_text(encoding="utf-8")
-    assert "tanh" in bass  # 接近饱和时软压缩，避免硬削波爆音
+    assert "DynamicsGuard" in bass  # 总线动态保护接入输出回调
+    dyn = (ROOT / "sounddeck" / "dynamics.py").read_text(encoding="utf-8")
+    assert "ceiling" in dyn and "threshold" in dyn
 
 
 def test_overlay_topmost_route_and_method():

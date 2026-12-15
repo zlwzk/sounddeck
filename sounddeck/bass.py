@@ -33,6 +33,8 @@ c_dword = c_ulong  # Windows DWORD
 from pathlib import Path
 from typing import Callable, Optional
 
+from .dynamics import DynamicsGuard
+
 LIB_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "sounddeck" / "lib" / "bass"
 if not LIB_DIR.exists():  # 源码运行时
     LIB_DIR = Path(__file__).resolve().parent / "lib" / "bass"
@@ -666,6 +668,7 @@ class WasapiOutput:
         self.fed_bytes = 0
         self.peak = 0.0
         self.measure = False  # 由引擎置 True：在回调里顺便计算电平
+        self.guard = DynamicsGuard()  # 总线动态保护：温和压缩 + 峰值砖顶，防突响/削波
         self.fft_bins: list[float] = []  # 回调内生成的频谱快照（供前端律动，不再回拉解码通道）
         self._fft_tick = 0
 
@@ -739,14 +742,9 @@ class WasapiOutput:
                 arr = np.frombuffer(
                     (ctypes.c_float * int(n // 4)).from_address(addr), dtype=np.float32
                 )
-                # 清理 NaN/Inf：坏样本直接送设备会变成爆音/电流杂音
-                if not np.all(np.isfinite(arr)):
-                    arr[~np.isfinite(arr)] = 0.0
+                # 总线动态保护：坏样本清零 + 温和压缩 + 峰值砖顶，防突响/削波爆音
+                self.guard.process(arr)
                 pk = float(np.abs(arr).max()) if arr.size else 0.0
-                # 软限幅：仅在真正接近/超过 0 dBFS 时平滑压缩；正常电平不被 tanh 染色失真
-                if pk > 1.0 and arr.size:
-                    np.tanh(arr / 0.92, out=arr)
-                    arr *= 0.92
                 if self.measure:
                     self.peak = pk if pk > self.peak * 0.85 else self.peak * 0.85
                     self._update_fft(arr, np)

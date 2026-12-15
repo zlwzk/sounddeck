@@ -170,12 +170,12 @@
 </section>
 
 <main>
-  <div class="page on" id="pg-hotbar">
+  <div class="page" id="pg-hotbar">
     <div class="chips" id="hbPages"></div>
     <div class="grid" id="hbGrid"></div>
     <div class="hint" id="hbHint"></div>
   </div>
-  <div class="page" id="pg-lib">
+  <div class="page on" id="pg-lib">
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
       <button class="btn sm" id="catDrawerOpen" style="flex:none;height:36px;padding:0 12px">☰ 分类</button>
       <div class="chips" id="tabs" style="flex:1;min-width:0;margin:0"></div>
@@ -205,6 +205,7 @@
     <div class="sw"><div>Auto Keys 自动按键<small id="akSub">按住说话等自动键</small></div><div class="toggle" id="ak"></div></div>
     <div class="sw"><div>桌面悬浮窗<small id="ovSub">电脑端播放信息悬浮窗</small></div><div class="toggle" id="ov"></div></div>
     <div class="sw"><div>中文 / English<small>界面语言</small></div><button class="btn sm" id="lang" style="flex:none;width:76px">EN</button></div>
+    <div class="field"><label id="defPageLabel">默认首页</label><select id="defPage"></select></div>
     <div class="hint" id="setHint">遥控地址：在电脑端「设置 → 遥控」可查看二维码；手机与电脑需在同一局域网。</div>
 
     <div class="panel">
@@ -264,8 +265,8 @@
 </main>
 
 <nav>
-  <button class="n on" data-pg="hotbar"><i>⚡</i><span data-i18n="hotbar">热栏</span></button>
-  <button class="n" data-pg="lib"><i>🎵</i><span data-i18n="library">分类</span></button>
+  <button class="n" data-pg="hotbar"><i>⚡</i><span data-i18n="hotbar">热栏</span></button>
+  <button class="n on" data-pg="lib"><i>🎵</i><span data-i18n="library">分类</span></button>
   <button class="n" data-pg="search"><i>🔍</i><span data-i18n="search">搜索</span></button>
   <button class="n" data-pg="queue"><i>☰</i><span data-i18n="queue">队列</span><b class="q" id="navQ" style="display:none">0</b></button>
   <button class="n" data-pg="tools"><i>🛠</i><span data-i18n="tools">工具</span></button>
@@ -290,6 +291,10 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 let lib = null, state = null, ws = null, cat = null, hbPage = 0, query = "", qSort = "default", tagSel = new Set();
+const PAGES = ["hotbar", "lib", "search", "queue", "tools", "set"];
+const PAGE_LABEL = { hotbar: "hotbar", lib: "library", search: "search", queue: "queue", tools: "tools", set: "settings" };
+function readDefaultPage() { try { const p = localStorage.getItem("sd_default_page"); if (PAGES.includes(p)) return p; } catch { } return "lib"; }
+function persistDefaultPage(pg) { try { localStorage.setItem("sd_default_page", pg); } catch { } }
 const collapsed = new Set((() => { try { return JSON.parse(localStorage.getItem("sd_cat_collapsed") || "[]"); } catch { return []; } })());
 function persistCollapsed() { try { localStorage.setItem("sd_cat_collapsed", JSON.stringify([...collapsed])); } catch {} }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -484,7 +489,16 @@ $("#tagChips").onclick = e => { const t = e.target.closest("[data-t]"); if (!t) 
 $("#qList").onclick = async e => { const r = e.target.closest("[data-rm]"); if (r) { await api(`/api/queue/${r.dataset.rm}`, "DELETE"); renderQueue(); } };
 $("#qClear").onclick = async () => { vib(12); await api("/api/queue/clear", "POST", {}); renderQueue(); };
 $("#wfList").onclick = async e => { const r = e.target.closest("[data-run]"); if (r) { vib(12); await api(`/api/workflows/${r.dataset.run}/run`, "POST", {}); } const s = e.target.closest("[data-wstop]"); if (s) await api("/api/workflows/stop", "POST", {}); };
-$$("nav .n").forEach(b => b.onclick = () => { vib(8); $$("nav .n").forEach(x => x.classList.toggle("on", x === b)); $$(".page").forEach(p => p.classList.toggle("on", p.id === "pg-" + b.dataset.pg)); if (b.dataset.pg === "queue") renderQueue(); if (b.dataset.pg === "tools") renderTools(); if (b.dataset.pg === "set") renderSettings(); });
+function showPage(pg, opts) {
+  if (!PAGES.includes(pg)) pg = "lib";
+  $$("nav .n").forEach(x => x.classList.toggle("on", x.dataset.pg === pg));
+  $$(".page").forEach(p => p.classList.toggle("on", p.id === "pg-" + pg));
+  if (opts && opts.render === false) return;
+  if (pg === "queue") renderQueue();
+  if (pg === "tools") renderTools();
+  if (pg === "set") renderSettings();
+}
+$$("nav .n").forEach(b => b.onclick = () => { vib(8); showPage(b.dataset.pg); });
 
 /* ---- 工具页：TTS + 统计 ---- */
 let voices = [], voiceSel = "";
@@ -517,7 +531,14 @@ let voice = null;
 function toast(title, desc="", kind="") { const el = document.createElement("div"); const accent = kind === "ok" ? "#22c55e" : kind === "err" ? "#ef4444" : kind === "warn" ? "#f5a524" : "var(--line-2)"; el.className = "toast"; el.style.cssText = "position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--bg3);color:var(--fg);padding:10px 16px;border-radius:12px;z-index:20;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.3);border-left:3px solid " + accent + ";max-width:80vw"; el.innerHTML = `<div style="font-weight:600">${esc(title)}</div>` + (desc ? `<div style="opacity:.75;font-size:12px;margin-top:2px">${esc(desc)}</div>` : ""); document.body.appendChild(el); setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; setTimeout(() => el.remove(), 300); }, 2600); }
 function fmtBytes(n) { n = n || 0; if (n < 1024) return n + " B"; if (n < 1048576) return (n / 1024).toFixed(1) + " KB"; return (n / 1048576).toFixed(1) + " MB"; }
 
-async function renderSettings() { renderVoice(); renderConn(); renderCache(); renderDevices(); renderFolders(); }
+async function renderSettings() { renderVoice(); renderConn(); renderCache(); renderDevices(); renderFolders(); renderDefaultPage(); }
+
+function renderDefaultPage() {
+  const cur = readDefaultPage();
+  $("#defPageLabel").textContent = lang === "en" ? "Home page" : "默认首页";
+  $("#defPage").innerHTML = PAGES.map(p => `<option value="${p}" ${p === cur ? "selected" : ""}>${T(PAGE_LABEL[p])}</option>`).join("");
+}
+$("#defPage").onchange = e => persistDefaultPage(e.target.value);
 
 async function renderDevices() {
   try {
@@ -759,6 +780,7 @@ let lastQ = -1;
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js");
 document.addEventListener("contextmenu", e => e.preventDefault());
 applyLang();
+showPage(readDefaultPage(), { render: false });
 load().then(connect).catch(() => setTimeout(() => load().then(connect).catch(() => setTimeout(load, 1500)), 1500));
 </script>
 </body>
