@@ -657,6 +657,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.port:
         app.port = args.port
     app.start()
+    from .power import KeepAwake
+
+    awake = KeepAwake()
+    awake.start()
     from . import logs
 
     logs.startup_banner(getattr(sys.modules["sounddeck.server"], "__version__", "?"), app.port)
@@ -760,6 +764,10 @@ def main(argv: list[str] | None = None) -> int:
         while not quit_event.is_set():
             quit_event.wait(0.5)
 
+    try:
+        awake.stop()
+    except Exception:
+        pass
     try:
         if tray is not None:
             tray.stop()

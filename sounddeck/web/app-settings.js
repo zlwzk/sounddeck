@@ -130,6 +130,7 @@
           <div class="field"><label>端口</label><div class="v"><input type="number" id="s_port" value="${st.remote.port || 17890}"><span class="hint">0 = 自动；修改后重启生效</span></div></div>
           <div class="field"><label>开机自启</label><div class="v"><div class="switch ${st.autostart ? "on" : ""}" data-k="autostart"></div></div></div>
           <div class="field"><label>静默启动（关窗口驻留托盘）</label><div class="v"><div class="switch ${st.silent_start ? "on" : ""}" data-k="silent_start"></div></div></div>
+          <div class="field"><label>保持常亮</label><div class="v"><span class="hint">${S.lang === "en" ? "While SoundDeck runs, the PC will not sleep or turn off the display, and the phone remote screen stays on. No extra setup needed." : "使用期间电脑不会自动熄屏或休眠，手机遥控页面也会保持屏幕常亮，无需额外设置。"}</span></div></div>
           <div class="field"><label>检查更新</label><div class="v"><div class="switch ${st.updates.check ? "on" : ""}" data-k="updates.check"></div><button class="btn" id="s_updnow">${S.lang === "en" ? "Check now" : "立即检查"}</button><span class="upd-note" id="s_updnote"></span></div></div>
           <div class="field"><label></label><div class="v"><button class="btn" id="s_connect">打开连接中心（二维码）</button><button class="btn" id="s_logs">${S.lang === "en" ? "Open log folder" : "打开日志文件夹"}</button><span class="hint">${S.lang === "en" ? "app.log records API calls, file dialogs, scan/delete and UI errors" : "app.log 记录接口调用、文件对话框、扫描 / 删除与界面报错，反馈问题时请附上"}</span></div></div>
           <div class="section">配置迁移</div>
@@ -142,7 +143,7 @@
           <div class="section">${S.lang === "en" ? "Logs" : "日志"}</div>
           <div class="field"><label></label><div class="v"><button class="btn" id="s_logview">${S.lang === "en" ? "View log" : "查看日志"}</button><button class="btn" id="s_logs">${S.lang === "en" ? "Open log folder" : "打开日志文件夹"}</button><span class="hint">${S.lang === "en" ? "app.log records API calls, file dialogs, scan/delete and UI errors" : "app.log 记录接口调用、文件对话框、扫描 / 删除与界面报错，反馈问题时请附上"}</span></div></div>`,
         vk: `<div id="vkBody"></div>`,
-        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.7.0</div></div></div><div class="note">面向语音聊天与游戏的本地声音板：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、兼容 Soundpad 遥控协议的接入接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound / UwUpad 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
+        about: `<div class="about-hero"><div class="ah-logo">▶</div><div><div class="ah-name">SoundDeck</div><div class="ah-ver">v1.7.1</div></div></div><div class="note">面向语音聊天与游戏的本地声音板：文件夹库自动识别与实时同步、原名保留与同步重命名、EBU R128 归一化、虚拟麦克风多路输出、Auto Keys、热栏、TTS、录音器、编辑器（切片/撤销/精确选区）、局域网遥控、兼容 Soundpad 遥控协议的接入接口、播放队列与任务流、拼音首字母搜索、统计面板、悬浮窗、淡入淡出、多主题、中英双语、Freesound / UwUpad 音效库。<br/>音频引擎：BASS / BASSWASAPI / BASSMIX（un4seen，32-bit 浮点混音）。视频解码：ffmpeg（imageio-ffmpeg）。</div>`,
       };
       body.innerHTML = T[t] || "";
       if (t === "hotkeys") loadConflicts();

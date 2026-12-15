@@ -3,9 +3,15 @@
 > **面向语音聊天与游戏的现代本地声音板**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.7.0-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.7.1-4f8cff)
 
 ---
+
+## ✨ v1.7.1 运行期间保持两端常亮 · 防熄屏防休眠
+
+- **电脑端**：SoundDeck 运行期间持续通知系统保持唤醒，阻止电脑自动熄屏或进入睡眠；退出软件后恢复原有电源策略，无需额外设置。
+- **手机端**：遥控 App 连接页与遥控主界面均锁定屏幕常亮，使用期间不会自动黑屏；设置页补充了常亮说明。
+- 两端设置页均加入「保持常亮」引导提示，说明该能力自动生效、无需手动操作。
 
 ## ✨ v1.7.0 麦克风测试 · 说话声与播放音响度对照
 

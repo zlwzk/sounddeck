@@ -20,6 +20,7 @@ public class ConnectActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_connect);
 
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = new Prefs(this);
         etHost = findViewById(R.id.etHost);
         etPort = findViewById(R.id.etPort);
