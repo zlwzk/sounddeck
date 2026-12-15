@@ -1949,4 +1949,4 @@ def _mode(speakers: bool, mic: bool) -> str:
     return "speakers"
 
 
-__version__ = "1.7.1"
+__version__ = "1.7.2"

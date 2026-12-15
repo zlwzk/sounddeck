@@ -3,9 +3,15 @@
 > **面向语音聊天与游戏的现代本地声音板**：把任意音视频变成一键可播的「声音板」，同时输出到耳机与虚拟麦克风，让对方在语音里听到。
 > 新增**文件夹库自动识别**、**原名保留 / 软件内改名同步源文件**、**时长醒目展示**、**局域网手机遥控（exe 内置，不跳网页）**。
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.7.1-4f8cff)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6) ![Python](https://img.shields.io/badge/Python-3.14-3776AB) ![License](https://img.shields.io/badge/License-MIT-green) ![Release](https://img.shields.io/badge/Release-v1.7.2-4f8cff)
 
 ---
+
+## ✨ v1.7.2 修复播放开头爆响 · 启动瞬态保护 + 峰值回拉
+
+- **启动淡入兜住首帧**：新声音开头加一段约 30ms 的极短淡入，配合更快的压缩攻击，压住起始瞬态，避免"第一下特别响、后面才降下来"。
+- **峰值回拉防削波**：归一化在按响度拉增益的同时，结合素材真实峰值回拉，增益后峰值不越过安全顶，避免把瞬态推近满幅削成爆音。
+- 压缩攻击调快、峰值砖顶收紧到 0.92，坏样本清零与硬限幅保持不变。
 
 ## ✨ v1.7.1 运行期间保持两端常亮 · 防熄屏防休眠
 

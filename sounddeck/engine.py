@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import threading
@@ -149,7 +150,7 @@ class Engine:
         self.ended_at = 0.0
         self.recording: Optional[dict] = None
         self._recorder = None
-        self._norm_cache: dict[str, tuple[float, float]] = {}
+        self._norm_cache: dict[str, tuple[float, float, float]] = {}
         self._norm_file = self.lib.data_dir / "loudness.json"
         self._load_norm_cache()
         self._prepaging: set[str] = set()
@@ -327,7 +328,9 @@ class Engine:
             raw = json.loads(self._norm_file.read_text(encoding="utf-8"))
             for k, v in raw.items():
                 if isinstance(v, list) and len(v) == 2:
-                    self._norm_cache[k] = (float(v[0]), float(v[1]))
+                    self._norm_cache[k] = (float(v[0]), float(v[1]), float("-inf"))
+                elif isinstance(v, list) and len(v) == 3:
+                    self._norm_cache[k] = (float(v[0]), float(v[1]), float(v[2]))
         except Exception:
             pass
 
@@ -337,7 +340,7 @@ class Engine:
             if len(self._norm_cache) > 2000:
                 items = sorted(self._norm_cache.items(), key=lambda kv: kv[1][0], reverse=True)[:2000]
                 self._norm_cache = dict(items)
-            data = {k: [mt, l] for k, (mt, l) in self._norm_cache.items()}
+            data = {k: [mt, l, p] for k, (mt, l, p) in self._norm_cache.items()}
             self._norm_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         except Exception:
             pass
@@ -384,10 +387,11 @@ class Engine:
             else:
                 pcm, sr, ch = self.bass.decode_range(path, 0, 6)
             lufs = measure_lufs(pcm, sr, ch)
+            peak = peak_dbfs(pcm)
         except Exception:
             return -23.0
         with self.lock:
-            self._norm_cache[key] = (mt, lufs)
+            self._norm_cache[key] = (mt, lufs, peak)
         self._save_norm_cache()
         return lufs
 
@@ -399,9 +403,9 @@ class Engine:
         path = self._analyzed_path(sound)
         cached = self._norm_cache.get(os.path.normcase(path))
         lufs = cached[1] if cached else self.loudness_of(path, whole=not n.get("dynamic", True))
-        gain = gain_for(lufs, target)
-        # 防削波：增益后峰值不超过 0 dBFS（整文件分析时才知道峰值，这里保守限制）
-        return gain
+        cached = self._norm_cache.get(os.path.normcase(path))
+        peak = cached[2] if cached and len(cached) > 2 else float("-inf")
+        return self._peak_cap_gain(gain_for(lufs, target), peak)
 
     def _refine_loudness(self, sound: dict) -> None:
         path = self._analyzed_path(sound)
@@ -413,13 +417,24 @@ class Engine:
         n = self.lib.settings.get("normalization", {})
         return n.get("voice_lufs") if n.get("voice_lufs") is not None else n.get("target_lufs", -23.0)
 
+    def _peak_cap_gain(self, rms_gain: float, peak_db: float) -> float:
+        """按素材真实峰值回拉增益，保证增益后峰值不越过安全顶（0.9），避免归一化只按响度把瞬态推成削波。"""
+        if peak_db is not None and math.isfinite(peak_db) and peak_db > -120:
+            peak_lin = 10.0 ** (peak_db / 20.0)
+            if peak_lin > 0:
+                rms_gain = min(rms_gain, 0.9 / peak_lin)
+        return max(0.0, min(2.5, rms_gain))
+
     def _norm_gain_cached(self, sound: dict) -> float:
         """只读缓存的归一化增益；无缓存返回 1.0（不触发任何同步解码）。"""
         n = self.lib.settings.get("normalization", {})
         if not n.get("enabled", True):
             return 1.0
         cached = self._norm_cache.get(os.path.normcase(self._analyzed_path(sound)))
-        return gain_for(cached[1], self._norm_target()) if cached else 1.0
+        if not cached:
+            return 1.0
+        peak = cached[2] if len(cached) > 2 else float("-inf")
+        return self._peak_cap_gain(gain_for(cached[1], self._norm_target()), peak)
 
     def _refine_gain_async(self, sound: dict, dec: int, vol_factor: float) -> None:
         """后台整文件分析响度，完成后若该解码器仍在播放则平滑调整音量（不阻塞播放/暂停）。"""
@@ -433,7 +448,9 @@ class Engine:
         def work() -> None:
             try:
                 lufs = self.loudness_of(path, True)
-                g = max(0.0, min(2.5, gain_for(lufs, self._norm_target()) * vol_factor))
+                cached = self._norm_cache.get(os.path.normcase(path))
+                peak = cached[2] if cached and len(cached) > 2 else float("-inf")
+                g = self._peak_cap_gain(gain_for(lufs, self._norm_target()) * vol_factor, peak)
                 with self.lock:
                     if self.dec == dec and self.status in ("playing", "paused"):
                         # 平滑过渡到分析后的增益，避免播放中途音量硬跳产生咔哒声。
@@ -526,6 +543,7 @@ class Engine:
             self._seek_base_bytes = {}
             for o in self.outputs.values():
                 o.fed_bytes = 0
+                o.guard.reset()  # 新声音重新开启启动淡入，兜住开头瞬态爆响
             sound["missing"] = False
             self.lib.bump_play(sound["id"])
             self.lib.add_history(sound["id"], by)

@@ -23,8 +23,8 @@ def test_loudness_cache_persists(tmp_path):
     e._norm_file = tmp_path / "loudness.json"
     e._load_norm_cache()  # 空文件不报错
 
-    e._norm_cache["c:/a.wav"] = (1700000000.0, -18.5)
-    e._norm_cache["c:/b.wav"] = (1700000001.0, -23.0)
+    e._norm_cache["c:/a.wav"] = (1700000000.0, -18.5, -3.0)
+    e._norm_cache["c:/b.wav"] = (1700000001.0, -23.0, -6.0)
     e._save_norm_cache()
 
     e2 = object.__new__(Engine)
@@ -32,8 +32,8 @@ def test_loudness_cache_persists(tmp_path):
     e2._norm_cache = {}
     e2._norm_file = tmp_path / "loudness.json"
     e2._load_norm_cache()
-    assert e2._norm_cache.get("c:/a.wav") == (1700000000.0, -18.5)
-    assert e2._norm_cache.get("c:/b.wav") == (1700000001.0, -23.0)
+    assert e2._norm_cache.get("c:/a.wav") == (1700000000.0, -18.5, -3.0)
+    assert e2._norm_cache.get("c:/b.wav") == (1700000001.0, -23.0, -6.0)
 
 
 def test_cache_cleanup_expired_part_and_capacity(tmp_path, monkeypatch):
